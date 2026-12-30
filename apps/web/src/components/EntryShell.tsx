@@ -1,3 +1,4 @@
+import { useProjectGroups } from '../collab/useProjectGroups';
 import { useRegistrationInvite } from './useRegistrationInvite';
 import { normalizeAmrProfile } from '../runtime/amr-guidance';
 // EntryShell — the centered-hero entry layout.
@@ -728,6 +729,9 @@ export function EntryShell({
   // unresolved or unavailable authority into an anonymous, unbound create.
   const workspaceContextState = useWorkspaceContext();
   const { context: workspaceContext, loading: workspaceLoading } = workspaceContextState;
+  const projectGroups = useProjectGroups(workspaceContext ?? workspaceResourceReadContext(workspaceContextState),
+    !workspaceLoading && !workspaceContextState.identityChangePending && !workspaceContextState.failure,
+  );
   const accountFooterState = resolveEntryRailAccountFooterState(
     workspaceContextState,
     amrLoggedIn,
@@ -2243,6 +2247,7 @@ export function EntryShell({
              rail's 最近浏览过 list and that view's 最近浏览过 tab are two views of
              ONE list rather than two sorts of two lists. */
           recentProjects={projectSearchProjects}
+          projectGroups={projectGroups}
           onOpenRecentProject={handleOpenAllProjects}
           /* Same handlers the projects grid drives its own row menu with, so a
              rename or a delete from the rail lands in exactly one place. */
@@ -2528,6 +2533,7 @@ export function EntryShell({
                 <div className="entry-section">
                   <RecentProjectsStrip
                     projects={projectSearchProjects}
+                    projectGroups={projectGroups}
                     designSystems={designSystems}
                     limit={1000}
                     heading={t('entry.navDrafts')}

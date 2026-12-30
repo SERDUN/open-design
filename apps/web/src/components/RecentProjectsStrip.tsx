@@ -1,3 +1,5 @@
+import type { ProjectGroups } from '../collab/useProjectGroups';
+import { ProjectGroupControls } from './ProjectGroupControls';
 import { openExternalUrl } from "../providers/registry";
 import { compareRecentProjects } from '../lib/project-order';
 import { reportProjectFailure } from '../observability/experience-diagnostics';
@@ -96,6 +98,7 @@ import { projectCoverUrl, type ProjectCoverOverride } from './project-cover';
 
 interface Props {
   projects: Project[];
+  projectGroups?: ProjectGroups;
   /** Retained for existing callers; the collection card no longer renders a publishing badge. */
   designSystems?: DesignSystemSummary[];
   /** Retained for call-site compatibility; the strip skips rendering
@@ -353,6 +356,7 @@ class BackgroundTaskQueue {
 
 export function RecentProjectsStrip({
   projects,
+  projectGroups,
   heading,
   description,
   onOpen,
@@ -436,6 +440,10 @@ export function RecentProjectsStrip({
   const [uncontrolledCollection, setUncontrolledCollection] =
     useState<ProjectCollectionScope>('recent');
   const collection = controlledCollection ?? uncontrolledCollection;
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const showProjectGroups = projectGroups?.enabled && showCollectionTabs && collection !== 'teamProjects';
+  const activeGroup = showProjectGroups ? projectGroups.groups.find((group) => group.id === selectedGroupId) : undefined;
+  const groupedProjects = useMemo(() => new Set(projectGroups?.groups.flatMap((group) => group.projectIds)), [projectGroups?.groups]);
   const selectCollection = (next: ProjectCollectionScope) => {
     if (controlledCollection === undefined) setUncontrolledCollection(next);
     onCollectionChange?.(next);
@@ -587,11 +595,17 @@ export function RecentProjectsStrip({
           (ownerFilter === 'mine' && creator.ownedBySelf) ||
           (ownerFilter === 'others' && !creator.ownedBySelf);
         const kindMatches = kindFilter === 'all' || projectKindFilterCategory(project) === kindFilter;
-        return collectionMatches && ownerMatches && kindMatches;
+        const groupMatches = !showProjectGroups || (activeGroup
+          ? activeGroup.projectIds.includes(project.id) && !isShared(project.id)
+          : !groupedProjects.has(project.id) || isShared(project.id));
+        return collectionMatches && ownerMatches && kindMatches && groupMatches;
       })
       .slice(0, resolvedLimit),
     [
       collection,
+      activeGroup,
+      groupedProjects,
+      showProjectGroups,
       isShared,
       kindFilter,
       ownerFilter,
@@ -1430,6 +1444,11 @@ export function RecentProjectsStrip({
           ) : null}
         </header>
       )}
+      {showProjectGroups && projectGroups && (projectGroups.ready || projectGroups.failed) ? (
+        <ProjectGroupControls key={workspaceContext?.workspaceMemberId ?? 'local'}
+          catalog={projectGroups} projects={sortedProjects.filter((project) => !isShared(project.id))}
+          selectedGroupId={selectedGroupId} onSelectGroup={setSelectedGroupId} />
+      ) : null}
       {selectionMode ? (
         <div
           className="recent-projects__bulkbar"
@@ -1482,7 +1501,10 @@ export function RecentProjectsStrip({
           </div>
         </div>
       ) : null}
-      {showCollectionTabs && visibleProjects.length === 0 && collection !== 'recent' ? (
+      {activeGroup && visibleProjects.length === 0 ? (
+        <p className="recent-projects__collection-empty">{t('projectGroups.empty')}</p>
+      ) : null}
+      {!activeGroup && showCollectionTabs && visibleProjects.length === 0 && collection !== 'recent' ? (
         // A tab with nothing in it says why (the same copy the page-level
         // blank state uses), and keeps the tabs + toolbar so the user can
         // leave it — an empty grid alone read as a broken page.

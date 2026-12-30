@@ -1,3 +1,5 @@
+import type { ProjectGroups } from '../collab/useProjectGroups';
+import { PinnedProjectGroups } from './ProjectGroupControls';
 import { ReferralEntry } from './ReferralEntry';
 import { openExternalUrl } from "../providers/registry";
 import { CodingPlanUsage } from './CodingPlanUsage';
@@ -300,6 +302,7 @@ interface Props {
    *  lists its projects here too. Empty (or absent) hides the section
    *  entirely. */
   recentProjects?: Project[];
+  projectGroups?: ProjectGroups;
   /** Row actions for the 最近项目 list's ⋮ menu (重命名 / 复制 / 转入团队空间 /
    *  删除 — OPEND-2686, OPEND-2794). Omit one to drop its item. They are the
    *  SAME handlers the project cards drive their menu with, so an action from
@@ -1993,6 +1996,7 @@ export function EntryNavRail({
   updaterSlot,
   footerNotice,
   recentProjects,
+  projectGroups,
   onOpenRecentProject,
   onRenameRecentProject,
   onDeleteRecentProject,
@@ -2532,6 +2536,10 @@ export function EntryNavRail({
             {/* 最近项目 sits under 设置 (per product) — the last thing in the
                 destination list, because it is a list of CONTENT rather than a
                 place to go. */}
+            {projectGroups ? (
+              <PinnedProjectGroups catalog={projectGroups} projects={recentProjects ?? []}
+                onOpen={onOpenRecentProject} isShared={isSharedRecentProject} />
+            ) : null}
             <RailRecentSection
               projects={recentProjects ?? []}
               onOpen={onOpenRecentProject}
@@ -2620,6 +2628,10 @@ export function EntryNavRail({
                 — and Home no longer needs a grid of its own. No team plane
                 here: the row menu's 转入团队空间 gates itself off a null
                 context, leaving 重命名 / 复制 / 删除. */}
+            {projectGroups ? (
+              <PinnedProjectGroups catalog={projectGroups} projects={recentProjects ?? []}
+                onOpen={onOpenRecentProject} isShared={isSharedRecentProject} />
+            ) : null}
             <RailRecentSection
               projects={recentProjects ?? []}
               onOpen={onOpenRecentProject}

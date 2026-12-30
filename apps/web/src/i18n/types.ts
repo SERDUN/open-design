@@ -1634,6 +1634,19 @@ export interface Dict {
   'recentProjects.sortOldest': string;
   'recentProjects.sortName': string;
   /** Heading of the rail's recent-projects disclosure (最近浏览过). */
+  'projectGroups.title': string;
+  'projectGroups.ungrouped': string;
+  'projectGroups.new': string;
+  'projectGroups.edit': string;
+  'projectGroups.unpin': string;
+  'projectGroups.pin': string;
+  'projectGroups.remove': string;
+  'projectGroups.removeDescription': string;
+  'projectGroups.name': string;
+  'projectGroups.duplicate': string;
+  'projectGroups.members': string;
+  'projectGroups.empty': string;
+  'projectGroups.failed': string;
   'recentProjects.collectionRecent': string;
   'recentProjects.collectionPersonalProjects': string;
   'recentProjects.collectionTeamProjects': string;

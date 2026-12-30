@@ -1040,3 +1040,17 @@ export interface DeployPreflightResponse {
   totalBytes: number;
   warnings: DeployPreflightWarning[];
 }
+
+/** Personal organization of project shortcuts in a catalog. */
+export interface ProjectGroup {
+  id: string;
+  name: string;
+  projectIds: string[];
+  pinned: boolean;
+  expanded: boolean;
+}
+
+export interface ProjectGroupCatalog {
+  revision: number;
+  groups: ProjectGroup[];
+}

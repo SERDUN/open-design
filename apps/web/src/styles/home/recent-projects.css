@@ -1405,3 +1405,61 @@
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   color: var(--text-strong);
 }
+
+.project-groups {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block: 0 16px;
+}
+
+.project-groups__folders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.project-groups__folders [aria-pressed='true'] {
+  background: var(--bg-subtle);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+}
+
+.project-groups__editor .project-groups__members {
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  gap: 4px;
+  max-block-size: 40vh;
+  min-inline-size: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+.modal .project-groups__members label {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: 8px;
+  padding: 6px 8px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.modal .project-groups__members input[type='checkbox'] {
+  inline-size: 15px;
+  block-size: 15px;
+  margin: 0;
+}
+
+.project-groups__members span {
+  overflow-wrap: anywhere;
+}
+
+.project-groups__members small {
+  display: block;
+  color: var(--text-muted);
+}

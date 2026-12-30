@@ -62,6 +62,7 @@ import {
   serializeRunEventsForStorage,
 } from './runtimes/run-event-payload-budget.js';
 import { migrateStrategyTaskStore } from './strategies/task-store.js';
+import { migrateProjectGroups } from './storage/project-group-store.js';
 import { observeRead } from './services/daemon-health.js';
 
 type SqliteDb = Database.Database;
@@ -90,6 +91,7 @@ export function openDatabase(projectRoot: string, { dataDir }: { dataDir?: strin
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   migrate(db);
+  migrateProjectGroups(db);
   dbInstance = db;
   dbFile = file;
   return db;

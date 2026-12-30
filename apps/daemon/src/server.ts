@@ -896,6 +896,7 @@ import { registerDeployRoutes, registerDeploymentCheckRoutes } from './routes/de
 import { registerMediaRoutes } from './routes/media.js';
 import { registerProjectRoutes, registerProjectArtifactRoutes, registerProjectFileRoutes, registerProjectUploadRoutes, createEnforceWorkspaceProjectMutation } from './routes/project/index.js';
 import { registerProjectChatArtifactRoutes } from './routes/project/chat-artifacts.js';
+import { registerProjectGroupRoutes } from './routes/project/groups.js';
 import { createChatArtifactBlobStore } from './chat-artifacts/blob-store.js';
 import { resolveChatArtifactQuota } from './chat-artifacts/quota.js';
 import {
@@ -9362,6 +9363,7 @@ export async function startServer({
       }
     },
   });
+  registerProjectGroupRoutes(app, { db, verify: verifyWorkspaceContextReadAuthority });
   registerProjectRoutes(app, {
     db,
     publicFileMutations,
