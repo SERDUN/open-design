@@ -1,6 +1,5 @@
 import type { ProjectGroups } from '../collab/useProjectGroups';
 import { PinnedProjectGroups } from './ProjectGroupControls';
-import { ReferralEntry } from './ReferralEntry';
 import { openExternalUrl } from "../providers/registry";
 import { CodingPlanUsage } from './CodingPlanUsage';
 import { WorkspaceQuotaPopover } from './WorkspaceQuotaPopover';
@@ -48,6 +47,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { coalescedGet, evictCoalescedGet } from '../lib/coalesced-get';
@@ -95,9 +95,7 @@ import { acknowledgeProjectCompletion, useProjectRunStatuses } from '../hooks/us
 import { MessageCenter } from './MessageCenter';
 import type { EntrySettingsSection } from './EntrySettingsMenu';
 import type { Project } from '../types';
-import { isRtlLocale, useI18n } from '../i18n';
-import { communityForLocale } from '../lib/community-links';
-import { FeishuIcon } from './chat/support-brand-icons';
+import { useI18n } from '../i18n';
 import { useDismissOnOutsideInteraction } from '../hooks/useDismissOnOutsideInteraction';
 import {
   beginWorkspaceScopedRead,
@@ -154,8 +152,6 @@ const ACCOUNT_MENU_MIN_HEIGHT = 200;
 const REPO_URL = 'https://github.com/nexu-io/open-design';
 const GITHUB_HELP_URL = `${REPO_URL}/issues/new`;
 const GITHUB_FEATURE_URL = `${REPO_URL}/pulls`;
-const X_URL = 'https://x.com/OpenDesignHQ';
-const CONTACT_EMAIL_URL = 'mailto:support@open-design.ai';
 const externalLinkProps = { target: '_blank', rel: 'noreferrer noopener' } as const;
 
 // Last directory this shell successfully read. `coalescedGet` only collapses
@@ -388,9 +384,7 @@ function NavButton({
 const RECENT_SECTION_STORAGE_KEY = 'od.entry.railRecentOpen';
 
 /**
- * How many rows the 最近项目 list shows before it scrolls — 11 × 38px rows on a
- * desktop window (see `.entry-nav-rail__recent-list`). The head of the list
- * whose status is asked for before the scroll observer has reported.
+ * Initial status request size while the project scroll area is measured.
  */
 const RECENT_STATUS_HEAD_ROWS = 11;
 
@@ -427,6 +421,7 @@ function RailRecentSection({
   workspaceContext,
   analyticsPage,
   label,
+  scrollRef,
 }: {
   projects: Project[];
   onOpen?: (id: string) => void | Promise<unknown>;
@@ -440,6 +435,7 @@ function RailRecentSection({
   workspaceContext?: WorkspaceCollabContext | null;
   analyticsPage: TrackingWorkspacePage;
   label: string;
+  scrollRef: RefObject<HTMLDivElement>;
 }) {
   const [open, setOpen] = useState(readStoredRecentOpen);
   // The row actions report under the project-collection page the rail is
@@ -494,9 +490,7 @@ function RailRecentSection({
     }
     setMoveTarget(project);
   }
-  // Every recent project, newest first (OPEND-2757: the old 8-row cap hid the
-  // rest from the rail entirely). The LIST scrolls past ~11 rows, not the rail
-  // — see `.entry-nav-rail__recent-list` in entry-layout.css.
+  // Every recent project, newest first, in the shared project scroll area.
   const items = useMemo(
     () => [...projects].sort(compareRecentProjects),
     [projects],
@@ -508,8 +502,7 @@ function RailRecentSection({
   // workspace tab dropdown reads, which is what keeps the two glyph columns
   // telling one story about a project (OPEND-2795).
   const recentListRef = useRef<HTMLUListElement>(null);
-  // Keep the full catalog navigable, but poll only rows intersecting its
-  // scrollport. The list's existing height cap bounds the status request set.
+  // Poll only recent rows visible in the shared project scroll area.
   // Visibility belongs to a particular identity and catalog. An empty catalog
   // removes the list DOM without unmounting this component, so an observer
   // callback cannot be relied on to retire the previous catalog's IDs.
@@ -523,7 +516,8 @@ function RailRecentSection({
   } | null>(null);
   useEffect(() => {
     const list = recentListRef.current;
-    if (!open || !list || typeof IntersectionObserver === 'undefined') return;
+    const root = scrollRef.current;
+    if (!open || !list || !root || typeof IntersectionObserver === 'undefined') return;
     let active = true;
     const visible = new Set<string>();
     const observer = new IntersectionObserver((entries) => {
@@ -541,15 +535,15 @@ function RailRecentSection({
           && prev.ids.every((id, index) => id === next[index])
           ? prev
           : { scope: visibilityScope, ids: next });
-    }, { root: list });
+    }, { root });
     for (const row of list.children) observer.observe(row);
     return () => {
       active = false;
       observer.disconnect();
     };
-  }, [items, open, visibilityScope]);
-  // Until the observer has spoken, ask for the head of the list — the rows the
-  // cap shows on a desktop window — in the same commit that paints them
+  }, [items, open, scrollRef, visibilityScope]);
+  // Until the observer has spoken, ask for the head of the list
+  // in the same commit that paints the rows
   // (OPEND-2762). The observer's first report lands a frame later, and waiting
   // for it is what left the rows a round trip ahead of their glyphs.
   const runStatusProjectIds = useMemo(
@@ -1533,7 +1527,6 @@ export function EntryTopRightCluster({
       {accountInRail
         ? createPortal(
             <div className="entry-nav-rail__account-dock">
-              <RailSocialRow page={page} dimensions={workspaceDimensions} />
               <div
                 ref={accountContainerRef}
                 className={`entry-nav-rail__account${accountOpen ? ' is-menu-open' : ''}`}
@@ -1862,122 +1855,6 @@ export function WorkspaceTopRightAccountCluster({
   );
 }
 
-/**
- * Community/contact links pinned to the bottom of the nav rail.
- *
- * The row's first slot is the Discord invite for every locale (the Chinese
- * Feishu group entry was retired so there is one community to point at).
- * All three labels are translated and surface through the shared
- * `.od-tooltip` layer. Analytics keeps reporting these
- * under `area: 'account_menu'` so the existing funnel stays comparable across
- * the move out of that menu.
- */
-/** X's own mark (inline SVG — it is not in the Remix set the Icon component
- *  draws from). Sized like its Discord / mail neighbours; the colour rides
- *  the link so hover moves all three together. */
-function XMark({ size }: { size: number }) {
-  return (
-    <svg
-      className="entry-nav-rail__menu-x"
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="currentColor"
-      aria-hidden
-      focusable="false"
-    >
-      <path d="M10.4883 14.651L15.25 21H22.25L14.3917 10.5223L20.9308 3H18.2808L13.1643 8.88578L8.75 3H1.75L9.26086 13.0145L2.31915 21H4.96917L10.4883 14.651ZM16.25 19L5.75 5H7.75L18.25 19H16.25Z" />
-    </svg>
-  );
-}
-
-/**
- * Community / contact links (Discord / X / mail), icon only (OPEND-3180).
- *
- * One row, two homes: the signed-in account dock stacks it directly above
- * the identity row, and the signed-out rail renders the same row in its local
- * dock. The glyph is all a sighted user sees — the name lives on
- * `aria-label` and rides the shared `.od-tooltip` layer on hover, so the icon
- * still explains itself without a label beside it.
- */
-function RailSocialRow({
-  page,
-  dimensions,
-}: {
-  page: TrackingWorkspacePage;
-  dimensions: ReturnType<typeof workspaceAnalyticsDimensions>;
-}) {
-  const { t, locale } = useI18n();
-  const analytics = useAnalytics();
-  // The rail sits on the leading edge, so tooltips open away from it —
-  // right in LTR, left once RTL moves the whole rail to the right edge.
-  // Without the flip the bubble would be clamped against the viewport
-  // and land back on top of the icons it describes.
-  const tooltipPlacement = isRtlLocale(locale) ? 'left' : 'right';
-  // One string per link doubles as the accessible name and the hover
-  // tooltip: the bubble is the only place the icons say what they do, so
-  // the copy leads with the payoff (Discord hands out credits) rather
-  // than naming the destination.
-  const community = communityForLocale(locale);
-  const communityLabel = t('entry.communityAria');
-  const xLabel = t('entry.xAria');
-  const mailLabel = t('entry.mailAria');
-  const btnClass = 'entry-nav-rail__menu-social-btn od-tooltip';
-  const hint = (label: string) => ({
-    'data-tooltip': label,
-    'data-tooltip-placement': tooltipPlacement,
-  });
-  const glyph = 16;
-
-  function track(element: AccountMenuClickProps['element']) {
-    trackAccountMenuClick(analytics.track, {
-      page_name: page,
-      area: 'account_menu',
-      element,
-      ...dimensions,
-    });
-  }
-
-  return (
-    <div className="entry-nav-rail__menu-social" data-testid="entry-nav-rail-social">
-      <a
-        className={btnClass}
-        href={community.href}
-        {...externalLinkProps}
-        aria-label={communityLabel}
-        {...hint(communityLabel)}
-        data-testid="entry-nav-rail-discord"
-        data-community-platform={community.platform}
-        onClick={() => track(community.platform)}
-      >
-        {community.platform === 'feishu'
-          ? <FeishuIcon monochrome width={glyph} height={glyph} />
-          : <Icon name="discord" size={glyph} />}
-      </a>
-      <a
-        className={btnClass}
-        href={X_URL}
-        {...externalLinkProps}
-        aria-label={xLabel}
-        {...hint(xLabel)}
-        onClick={() => track('twitter')}
-      >
-        <XMark size={glyph} />
-      </a>
-      <a
-        className={btnClass}
-        href={CONTACT_EMAIL_URL}
-        aria-label={mailLabel}
-        {...hint(mailLabel)}
-        onClick={() => track('email')}
-      >
-        <Icon name="mail" size={glyph} />
-      </a>
-    </div>
-  );
-}
-
 export function EntryNavRail({
   view,
   onViewChange,
@@ -2227,7 +2104,7 @@ export function EntryNavRail({
   // While collapsed the rail is visually hidden but its controls stay mounted;
   // mark it `inert` so they leave the tab order and pointer flow entirely.
   const railRef = useRef<HTMLElement | null>(null);
-  const referralCompact = useRailAutoCollapsed() || !open;
+  const projectScrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = railRef.current;
     if (!node) return;
@@ -2533,31 +2410,6 @@ export function EntryNavRail({
             >
               <Icon name="settings" size={16} />
             </NavButton>
-            {/* 最近项目 sits under 设置 (per product) — the last thing in the
-                destination list, because it is a list of CONTENT rather than a
-                place to go. */}
-            {projectGroups ? (
-              <PinnedProjectGroups catalog={projectGroups} projects={recentProjects ?? []}
-                onOpen={onOpenRecentProject} isShared={isSharedRecentProject} />
-            ) : null}
-            <RailRecentSection
-              projects={recentProjects ?? []}
-              onOpen={onOpenRecentProject}
-              onRename={onRenameRecentProject}
-              onDelete={onDeleteRecentProject}
-              onDuplicate={onDuplicateRecentProject}
-              isShared={isSharedRecentProject}
-              ownerMemberIds={recentProjectOwnerMemberIds}
-              onProjectShared={onRecentProjectShared}
-              onProjectShareFailed={onRecentProjectShareFailed}
-              workspaceContext={context}
-              analyticsPage={analyticsPage}
-              label={t('recentProjects.title')}
-            />
-            {/* No Workspace 设置 entry here (OPEND-3257, 2026-09-16): the
-                2026-07-20 decision that kept it below the recent list is
-                withdrawn for both spaces. Workspace settings stay reachable
-                from the account menu's billing row (`billingConsoleUrl`). */}
           </div>
         ) : (
           /* Same section wrapper as the signed-in branch (OPEND-3140): it
@@ -2620,60 +2472,32 @@ export function EntryNavRail({
             >
               <Icon name="settings" size={16} />
             </NavButton>
-            {/* 最近项目 under 设置, exactly as on the signed-in branch
-                (OPEND-3140). Without a cloud identity the catalog EntryShell
-                hands over IS the local project list, so the local shell gets
-                the same rows, the same run-status feed (the daemon answers a
-                headerless read for an unbound project) and the same ✓-spending
-                — and Home no longer needs a grid of its own. No team plane
-                here: the row menu's 转入团队空间 gates itself off a null
-                context, leaving 重命名 / 复制 / 删除. */}
-            {projectGroups ? (
-              <PinnedProjectGroups catalog={projectGroups} projects={recentProjects ?? []}
-                onOpen={onOpenRecentProject} isShared={isSharedRecentProject} />
-            ) : null}
-            <RailRecentSection
-              projects={recentProjects ?? []}
-              onOpen={onOpenRecentProject}
-              onRename={onRenameRecentProject}
-              onDelete={onDeleteRecentProject}
-              onDuplicate={onDuplicateRecentProject}
-              workspaceContext={null}
-              analyticsPage={analyticsPage}
-              label={t('recentProjects.title')}
-            />
-            {/* A01 does not add an account/message-centre row while signed out. */}
           </div>
         )}
-        {/* Bottom of the nav column: the host `EntryTopRightCluster` portals
-            the account module into. `display: contents` keeps the account
-            dock itself a flex child of this group, so its own `order: 99` +
-            `margin-top: auto` still push it below the nav items. */}
-        {isHome && !referralCompact ? <ReferralEntry /> : null}
+        <div ref={projectScrollRef} className="entry-nav-rail__projects">
+          {projectGroups ? (
+            <PinnedProjectGroups catalog={projectGroups} projects={recentProjects ?? []}
+              onOpen={onOpenRecentProject} isShared={isSharedRecentProject} />
+          ) : null}
+          <RailRecentSection
+            projects={recentProjects ?? []}
+            onOpen={onOpenRecentProject}
+            onRename={onRenameRecentProject}
+            onDelete={onDeleteRecentProject}
+            onDuplicate={onDuplicateRecentProject}
+            isShared={context ? isSharedRecentProject : undefined}
+            ownerMemberIds={context ? recentProjectOwnerMemberIds : undefined}
+            onProjectShared={onRecentProjectShared}
+            onProjectShareFailed={onRecentProjectShareFailed}
+            workspaceContext={context}
+            analyticsPage={analyticsPage}
+            label={t('recentProjects.title')}
+            scrollRef={projectScrollRef}
+          />
+        </div>
         {context ? <div ref={setAccountHost} className="entry-nav-rail__account-host" /> : null}
       </div>
-      {/* Signed in, the social links ride the account dock above the identity
-          row (see `EntryTopRightCluster`), so the footer only renders when it
-          has a notice to show — an empty shell here read as a dead white
-          strip under the account row. Signed out keeps the sign-in card and
-          existing community links without a second identity row. */}
-      {context ? (
-        footerNotice ? <div className="entry-nav-rail__footer">{footerNotice}</div> : null
-      ) : (
-        <div className="entry-nav-rail__footer">
-          {footerNotice}
-          {/* A01 keeps the signed-out footer focused on its sign-in card.
-              Settings already has a navigation entry; do not add a duplicate
-              local identity or message-centre row above the card. Existing
-              community links remain outside this local-row correction. */}
-          <div
-            className="entry-nav-rail__account-dock entry-nav-rail__account-dock--local"
-            data-testid="entry-nav-local-account-dock"
-          >
-            <RailSocialRow page={analyticsPage} dimensions={workspaceDimensions} />
-          </div>
-        </div>
-      )}
+      {footerNotice ? <div className="entry-nav-rail__footer">{footerNotice}</div> : null}
       </div>
 
       {/* Keep signed-out announcement delivery and unread polling mounted.

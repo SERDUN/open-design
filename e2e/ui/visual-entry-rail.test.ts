@@ -1,9 +1,3 @@
-// Entry rail layout under a signed-in workspace (OPEND-2757): the 最近项目 list
-// scrolls inside the rail's remaining height while the top destinations and
-// the bottom social links stay put — whatever the window height, and while it
-// changes. The signed-out visual home keeps the recent-projects grid on the
-// page instead, so this spec mocks the personal Workspace the rail section
-// needs and seeds enough projects to overflow a short window.
 import { expect, test } from '@/playwright/suite';
 import type { Locator, Page } from '@playwright/test';
 import { AMR_PERSONAL_WORKSPACE_ITEM, mockAmrPersonalWorkspace } from '@/playwright/amr';
@@ -17,10 +11,6 @@ import {
   waitForVisualFonts,
   type VisualProject,
 } from '@/playwright/visual';
-
-/** The desktop target the list stops growing at: ~11 rows of 38px plus the
- *  2px rhythm between them and the list's 2px top padding. */
-const DESKTOP_LIST_CAP_PX = 11 * 38 + 10 * 2 + 2;
 
 const RAIL_PROJECTS: VisualProject[] = Array.from({ length: 24 }, (_, index) => {
   const ordinal = String(index + 1).padStart(2, '0');
@@ -98,11 +88,21 @@ async function mockWorkspaceProjectList(page: Page, projects: readonly VisualPro
   });
 }
 
-async function openRailWithRecentProjects(page: Page): Promise<void> {
+async function openRailWithProjects(page: Page): Promise<void> {
   await configureVisualPage(page, { projects: RAIL_PROJECTS });
   await mockSignedInVelaAccount(page);
   await mockAmrPersonalWorkspace(page);
   await mockWorkspaceProjectList(page, RAIL_PROJECTS);
+  await page.route('**/api/project-groups', (route) => route.fulfill({ json: {
+    revision: 1,
+    groups: [{
+      id: 'rail-designs',
+      name: 'Pinned designs',
+      projectIds: RAIL_PROJECTS.slice(0, 16).map((project) => project.id),
+      pinned: true,
+      expanded: true,
+    }],
+  } }));
   await gotoVisualHome(page);
   await ensureRailOpen(page);
   await expect(page.getByTestId('entry-nav-recent-item')).toHaveCount(RAIL_PROJECTS.length, {
@@ -110,64 +110,44 @@ async function openRailWithRecentProjects(page: Page): Promise<void> {
   });
 }
 
-test('[P1] keeps the rail footer reachable in a short window and lets the recent list scroll', async ({ page }) => {
+test('[P1] scrolls expanded groups and recent projects above the account dock', async ({ page }) => {
   test.setTimeout(T.xlong);
   await page.setViewportSize({ width: 1280, height: 600 });
-  await openRailWithRecentProjects(page);
+  await openRailWithProjects(page);
 
-  const list = page.locator('.entry-nav-rail__recent-list');
-  const rows = page.getByTestId('entry-nav-recent-item');
-  const social = page.getByTestId('entry-nav-rail-social');
-  const discord = page.getByTestId('entry-nav-rail-discord');
+  const scrollArea = page.locator('.entry-nav-rail__projects');
+  const group = scrollArea.getByRole('button', { name: 'Pinned designs' });
+  const groupRows = scrollArea.locator('.project-groups__rail-members button');
+  const recentRows = scrollArea.getByTestId('entry-nav-recent-item');
+  const account = page.getByTestId('entry-nav-account');
   const settings = page.getByTestId('entry-settings-button');
 
-  // The fixed ends of the rail are on screen…
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(groupRows).toHaveCount(16);
   await expectInsideViewport(page, settings);
-  await expectInsideViewport(page, social);
-  await expectInsideViewport(page, discord);
-  await expectHitTargetIsSelf(discord);
-  await discord.hover();
-
-  // …because the list, not the rail, is what scrolls: it sits entirely above
-  // the social row and clips the rows it cannot fit.
-  await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
-  const listBox = await list.boundingBox();
-  const socialBox = await social.boundingBox();
-  expect(listBox).not.toBeNull();
-  expect(socialBox).not.toBeNull();
-  expect(listBox!.y + listBox!.height).toBeLessThanOrEqual(socialBox!.y);
-  await expect(rows.last()).not.toBeInViewport();
+  await expectInsideViewport(page, account);
+  await expectHitTargetIsSelf(account);
+  await expect(page.getByTestId('entry-nav-rail-social')).toHaveCount(0);
+  await expect.poll(() => scrollArea.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+  await expect.poll(async () => {
+    const area = await scrollArea.boundingBox();
+    const dock = await account.boundingBox();
+    return area !== null && dock !== null && area.y + area.height <= dock.y;
+  }).toBe(true);
+  await expect(groupRows.last()).not.toBeInViewport();
   await waitForVisualFonts(page);
   await captureVisual(page, 'visual-entry-rail-short');
 
-  await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
-  await expect(rows.last()).toBeInViewport();
-  await expectInsideViewport(page, social);
-  await expectHitTargetIsSelf(discord);
+  await groupRows.last().scrollIntoViewIfNeeded();
+  await expect(groupRows.last()).toBeInViewport();
+  await expectHitTargetIsSelf(groupRows.last());
+  await recentRows.last().scrollIntoViewIfNeeded();
+  await expect(recentRows.last()).toBeInViewport();
+  await expectHitTargetIsSelf(account);
 
-  // Growing the window hands the list more rows at once, live, and the footer
-  // still ends where the window does.
-  const shortListHeight = await list.evaluate((el) => el.clientHeight);
+  const shortHeight = await scrollArea.evaluate((el) => el.clientHeight);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeGreaterThan(shortListHeight);
-  expect(await list.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(DESKTOP_LIST_CAP_PX);
-  await expectInsideViewport(page, social);
-  await expectHitTargetIsSelf(discord);
+  await expect.poll(() => scrollArea.evaluate((el) => el.clientHeight)).toBeGreaterThan(shortHeight);
+  await expectInsideViewport(page, account);
   await captureVisual(page, 'visual-entry-rail-tall');
-
-  // …and shrinking it again takes rows away without anything else moving.
-  await page.setViewportSize({ width: 1280, height: 600 });
-  await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThan(shortListHeight + 1);
-  await expectInsideViewport(page, social);
-
-  // Collapsing and re-expanding the section restores the same layout.
-  const toggle = page.getByTestId('entry-nav-recent-toggle');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expectInsideViewport(page, social);
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(rows.first()).toBeVisible();
-  await expectInsideViewport(page, social);
-  await expectHitTargetIsSelf(discord);
 });

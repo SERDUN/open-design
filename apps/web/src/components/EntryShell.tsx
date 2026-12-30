@@ -2010,10 +2010,6 @@ export function EntryShell({
     if (!restored) changeView('home');
   }
 
-  // #5517: the GitHub/Discord/X/mail badges and the settings chip leave the
-  // rail footer. Socials live in the account menu, while settings stays
-  // reachable through either the account menu or the signed-out rail item.
-  //
   // The updater host has no topbar to live in any more (the rail toggle is the
   // pinned Home tab in the workspace tabs bar), so the rail owns it: it rides
   // the floating account row immediately after the avatar chip, falling back

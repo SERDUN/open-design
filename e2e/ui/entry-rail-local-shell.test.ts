@@ -31,13 +31,15 @@ const PROJECTS: ReadonlyArray<{
 ];
 
 function projectRow(project: (typeof PROJECTS)[number]) {
+  const lastUserQueryAt = 1_720_000_000_000 + PROJECTS.length - PROJECTS.indexOf(project);
   return {
     id: project.id,
     name: project.name,
     skillId: null,
     designSystemId: null,
     createdAt: 1_720_000_000_000,
-    updatedAt: 1_720_000_000_000 + PROJECTS.length - PROJECTS.indexOf(project),
+    updatedAt: lastUserQueryAt,
+    lastUserQueryAt,
     metadata: { kind: 'prototype', nameSource: 'user' },
   };
 }
@@ -116,7 +118,8 @@ test('[P1] the local shell lists its projects in the rail with live run status a
 
   // … and the local catalogue is the rail's 最近项目 section, newest first.
   await expect(page.getByTestId('entry-nav-recent-toggle')).toBeVisible();
-  await expect(page.getByTestId('entry-nav-recent-item')).toHaveText(PROJECTS.map((project) => project.name));
+  await expect(page.getByTestId('entry-nav-recent-item').locator('.entry-nav-rail__recent-name'))
+    .toHaveText(PROJECTS.map((project) => project.name));
   await expect(recentRow(page, 'Local campaign').getByRole('img', { name: /Running|运行中/ })).toBeVisible();
   await expect(recentRow(page, 'Local brand deck').getByRole('img', { name: /Needs input|等待输入/ })).toBeVisible();
   await expect(recentRow(page, 'Local pricing page').getByRole('img', { name: /Completed|已完成/ })).toBeVisible();
@@ -164,20 +167,8 @@ test('[P1] A01 keeps its sign-in footer without the extra local identity and bel
   await expect(page.getByTestId('entry-cloud-signin-tip')).toBeVisible();
   await expect(page.getByTestId('entry-nav-local-account')).toHaveCount(0);
   await expect(page.getByTestId('entry-nav-message-center')).toHaveCount(0);
-  await expect(page.getByTestId('entry-nav-rail-social')).toBeVisible();
+  await expect(page.getByTestId('entry-nav-rail-social')).toHaveCount(0);
   await expect(page.getByTestId('entry-settings-button')).toBeVisible();
-
-  const card = page.getByTestId('entry-cloud-signin-tip');
-  const social = page.getByTestId('entry-nav-rail-social');
-  async function expectCardAboveSocial() {
-    await expect.poll(async () => {
-      const cardBox = await card.boundingBox();
-      const socialBox = await social.boundingBox();
-      return cardBox !== null && socialBox !== null
-        && cardBox.y + cardBox.height <= socialBox.y;
-    }, { message: 'The sign-in invitation card must precede the social icon row visually' }).toBe(true);
-  }
-  await expectCardAboveSocial();
 
   await page.getByTestId('entry-rail-collapse').click();
   await expect(page.locator('.entry')).not.toHaveClass(/entry--rail-open/);
@@ -185,5 +176,5 @@ test('[P1] A01 keeps its sign-in footer without the extra local identity and bel
   await expect(page.getByTestId('entry-nav-message-center')).toHaveCount(0);
 
   await ensureRailOpen(page);
-  await expectCardAboveSocial();
+  await expect(page.getByTestId('entry-cloud-signin-tip')).toBeVisible();
 });
