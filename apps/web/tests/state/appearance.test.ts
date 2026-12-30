@@ -1,95 +1,106 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_ACCENT_COLOR,
   applyAppearanceToDocument,
   normalizeAccentColor,
   resolveAccentColor,
+  themeInitScript,
 } from '../../src/state/appearance';
 
-describe('normalizeAccentColor', () => {
+const root = document.documentElement;
+
+afterEach(() => {
+  delete root.dataset.theme;
+  root.style.removeProperty('--configured-accent');
+  window.localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+function mockSystemTheme(initiallyDark: boolean) {
+  let matches = initiallyDark;
+  const query = new EventTarget();
+  Object.defineProperty(query, 'matches', { get: () => matches });
+  vi.stubGlobal('matchMedia', () => query);
+  return (dark: boolean) => {
+    matches = dark;
+    query.dispatchEvent(new Event('change'));
+  };
+}
+
+describe('accent color', () => {
   it('accepts six-digit hex colors and normalizes casing', () => {
     expect(normalizeAccentColor('  #4F46E5  ')).toBe('#4f46e5');
   });
 
-  it('rejects invalid accent colors', () => {
-    expect(normalizeAccentColor('blue')).toBeNull();
-    expect(normalizeAccentColor('#123')).toBeNull();
-    expect(normalizeAccentColor('#12345g')).toBeNull();
-  });
-});
-
-describe('resolveAccentColor', () => {
-  it('falls back to the first appearance color for missing or invalid values', () => {
+  it('falls back to the default accent for missing or invalid colors', () => {
     expect(resolveAccentColor(undefined)).toBe(DEFAULT_ACCENT_COLOR);
     expect(resolveAccentColor('blue')).toBe(DEFAULT_ACCENT_COLOR);
+    expect(resolveAccentColor('#123')).toBe(DEFAULT_ACCENT_COLOR);
+    expect(resolveAccentColor('#12345g')).toBe(DEFAULT_ACCENT_COLOR);
+  });
+
+  it('lets the theme supply its default accent after clearing a custom one', () => {
+    applyAppearanceToDocument({ theme: 'dark', accentColor: '#4F46E5' });
+    expect(root.style.getPropertyValue('--configured-accent')).toBe('#4f46e5');
+
+    applyAppearanceToDocument({ theme: 'dark', accentColor: DEFAULT_ACCENT_COLOR });
+    expect(root.style.getPropertyValue('--configured-accent')).toBe('');
   });
 });
 
 describe('applyAppearanceToDocument', () => {
-  afterEach(() => {
-    document.documentElement.removeAttribute('data-theme');
-    document.documentElement.style.removeProperty('--accent');
-    document.documentElement.style.removeProperty('--accent-strong');
-    document.documentElement.style.removeProperty('--accent-soft');
-    document.documentElement.style.removeProperty('--accent-tint');
-    document.documentElement.style.removeProperty('--accent-hover');
+  it('defaults to light on a dark OS', () => {
+    mockSystemTheme(true);
+    applyAppearanceToDocument({});
+    expect(root.dataset.theme).toBe('light');
   });
 
-  it('applies the forced light theme and accent variables to the root element', () => {
-    applyAppearanceToDocument({ accentColor: '#4F46E5' });
-
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#4f46e5');
-    expect(document.documentElement.style.getPropertyValue('--accent-hover')).toContain('#4f46e5');
+  it('applies explicit dark on a light OS', () => {
+    const setSystemDark = mockSystemTheme(false);
+    applyAppearanceToDocument({ theme: 'dark' });
+    expect(root.dataset.theme).toBe('dark');
+    setSystemDark(true);
+    setSystemDark(false);
+    expect(root.dataset.theme).toBe('dark');
   });
 
-  it('does not apply appearance colors to global background variables', () => {
-    document.documentElement.style.setProperty('--bg', '#fafafa');
-    document.documentElement.style.setProperty('--bg-app', '#f7f7f7');
+  it('tracks OS changes in system mode and stops after switching modes', () => {
+    const setSystemDark = mockSystemTheme(false);
+    const unsubscribe = applyAppearanceToDocument({ theme: 'system' });
+    expect(root.dataset.theme).toBe('light');
 
-    applyAppearanceToDocument({ accentColor: '#059669' });
+    setSystemDark(true);
+    expect(root.dataset.theme).toBe('dark');
+    setSystemDark(false);
+    expect(root.dataset.theme).toBe('light');
 
-    expect(document.documentElement.style.getPropertyValue('--bg')).toBe('#fafafa');
-    expect(document.documentElement.style.getPropertyValue('--bg-app')).toBe('#f7f7f7');
+    unsubscribe();
+    applyAppearanceToDocument({ theme: 'light' });
+    setSystemDark(true);
+    expect(root.dataset.theme).toBe('light');
+  });
+});
 
-    document.documentElement.style.removeProperty('--bg');
-    document.documentElement.style.removeProperty('--bg-app');
+describe('theme before hydration', () => {
+  it.each([
+    ['light', true, 'light'],
+    ['dark', false, 'dark'],
+    ['system', true, 'dark'],
+    ['system', false, 'light'],
+    ['invalid', true, 'light'],
+  ])('renders saved %s on OS dark=%s as %s', (theme, systemDark, resolved) => {
+    mockSystemTheme(systemDark);
+    localStorage.setItem('open-design:config', JSON.stringify({ theme }));
+    new Function(themeInitScript)();
+    expect(root.dataset.theme).toBe(resolved);
   });
 
-  it('applies accent variables while forcing a stale dark theme back to light', () => {
-    document.documentElement.setAttribute('data-theme', 'dark');
-
-    applyAppearanceToDocument({ accentColor: '#10B981' });
-
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#10b981');
-    expect(document.documentElement.style.getPropertyValue('--accent-strong')).toContain('#10b981');
-    expect(document.documentElement.style.getPropertyValue('--accent-soft')).toContain('#10b981');
-    expect(document.documentElement.style.getPropertyValue('--accent-tint')).toContain('#10b981');
-    expect(document.documentElement.style.getPropertyValue('--accent-hover')).toContain('#10b981');
-  });
-
-  it('replaces existing accent variables when the saved color changes', () => {
-    applyAppearanceToDocument({ accentColor: '#4F46E5' });
-
-    applyAppearanceToDocument({ accentColor: '#EF4444' });
-
-    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#ef4444');
-    expect(document.documentElement.style.getPropertyValue('--accent-strong')).toContain('#ef4444');
-    expect(document.documentElement.style.getPropertyValue('--accent-strong')).not.toContain('#4f46e5');
-    expect(document.documentElement.style.getPropertyValue('--accent-soft')).toContain('#ef4444');
-    expect(document.documentElement.style.getPropertyValue('--accent-tint')).toContain('#ef4444');
-    expect(document.documentElement.style.getPropertyValue('--accent-hover')).toContain('#ef4444');
-  });
-
-  it('falls back to the default accent when no valid accent is configured', () => {
-    document.documentElement.style.setProperty('--accent', '#4f46e5');
-
-    applyAppearanceToDocument({ accentColor: 'not-a-color' });
-
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(document.documentElement.style.getPropertyValue('--accent')).toBe(DEFAULT_ACCENT_COLOR);
+  it('uses the light default when stored config cannot be parsed', () => {
+    mockSystemTheme(true);
+    localStorage.setItem('open-design:config', '{ bad json');
+    new Function(themeInitScript)();
+    expect(root.dataset.theme).toBe('light');
   });
 });

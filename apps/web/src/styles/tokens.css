@@ -2,6 +2,7 @@
    OpenDesign — neutral product workspace
    ============================================================ */
 :root {
+  color-scheme: light;
   /* 选中记号:盘底 + 挖空的勾,两枚同大的圆叠出来(底圆 r=9,不然边缘透深色)。
      执行记录的完成勾和意图澄清的选项勾是同一张,所以放全局。 */
   --tick-img: url("data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI5IiBmaWxsPSIjMjAyMDIwIi8+PHBhdGggZD0iTTEyIDIyQzE3LjUyMjggMjIgMjIgMTcuNTIyOCAyMiAxMkMyMiA2LjQ3NzE1IDE3LjUyMjggMiAxMiAyQzYuNDc3MTUgMiAyIDYuNDc3MTUgMiAxMkMyIDE3LjUyMjggNi40NzcxNSAyMiAxMiAyMlpNMTcuNDU3MSA5LjQ1NzExTDExIDE1LjkxNDJMNi43OTI4OSAxMS43MDcxTDguMjA3MTEgMTAuMjkyOUwxMSAxMy4wODU4TDE2LjA0MjkgOC4wNDI4OUwxNy40NTcxIDkuNDU3MTFaIiBmaWxsPSIjMDBGRjA4Ii8+PC9zdmc+");
@@ -39,12 +40,12 @@
   --text-soft: #848484;
   --text-faint: #bdbdbd;
 
-  --accent: #353535;
+  --accent: var(--configured-accent, #353535);
   --accent-contrast: #fafafa;
-  --accent-strong: #202020;
-  --accent-soft: #ededed;
-  --accent-tint: #f7f7f7;
-  --accent-hover: #202020;
+  --accent-strong: color-mix(in srgb, var(--accent) 82%, var(--text-strong));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--bg-subtle));
+  --accent-tint: color-mix(in srgb, var(--accent) 6%, var(--bg-panel));
+  --accent-hover: color-mix(in srgb, var(--accent) 86%, var(--text-strong));
   --brand: #87ea5c;
   --brand-weak: #d0ffb5;
   --brand-soft: #ebffde;
@@ -204,7 +205,7 @@
      CTA and a selected state can coexist on the same screen without
      competing. --selected-soft is the 16% tint for outer rings / fills. */
   --selected: #353535;
-  --selected-soft: color-mix(in srgb, #353535 12%, transparent);
+  --selected-soft: color-mix(in srgb, var(--selected) 12%, transparent);
 
   --serif: "Albert Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
   --sans: "Albert Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -220,8 +221,7 @@
   --code-line-height: 1.65;
 }
 
-/* Dark theme variables — shared between explicit [data-theme="dark"] and the
-   OS-level prefers-color-scheme media query (system mode = no data-theme attr). */
+/* The app sets the resolved theme on its root, including in system mode. */
 [data-theme="dark"] {
   color-scheme: dark;
   --bg: #202020;
@@ -246,12 +246,15 @@
   --text-soft: #848484;
   --text-faint: #5c5c5c;
 
-  --accent: #ededed;
+  --selected: var(--text-strong);
+  --select-ink: var(--text-strong);
+  /* Lift custom accents so dark swatches remain visible on dark surfaces. */
+  --accent: color-mix(in srgb, var(--configured-accent, #ededed) 40%, #ededed);
   --accent-contrast: #202020;
-  --accent-strong: #fafafa;
-  --accent-soft: #494949;
-  --accent-tint: #353535;
-  --accent-hover: #fafafa;
+  --accent-strong: color-mix(in srgb, var(--accent) 82%, var(--text-strong));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--bg-subtle));
+  --accent-tint: color-mix(in srgb, var(--accent) 6%, var(--bg-panel));
+  --accent-hover: color-mix(in srgb, var(--accent) 86%, var(--text-strong));
   --brand: #87ea5c;
   --brand-weak: #2f781d;
   --brand-soft: #164111;
@@ -283,7 +286,7 @@
   --code-body-bg: #18181b;
 }
 
-/* System mode: follow OS preference when no explicit data-theme is set. */
+/* Fallback for documents that load these tokens without the app theme script. */
 @media (prefers-color-scheme: dark) {
   html:not([data-theme]) {
     color-scheme: dark;

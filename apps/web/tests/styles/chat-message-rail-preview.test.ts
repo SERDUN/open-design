@@ -8,7 +8,7 @@ const chatRootCss = readFileSync(
 );
 
 describe('chat message rail preview card', () => {
-  it('right-aligns to the transcript and uses an opaque white surface', () => {
+  it('right-aligns to the transcript and uses an opaque surface of the current theme', () => {
     const previewRule = chatCss.match(/\.chat-message-rail__preview\s*\{([^}]*)\}/)?.[1];
     expect(previewRule).toBeTruthy();
     expect(previewRule).toMatch(/right:\s*16px;/);
@@ -16,7 +16,11 @@ describe('chat message rail preview card', () => {
     expect(previewRule).toMatch(/color:\s*var\(--chat-floating-card-text\);/);
     expect(previewRule).not.toMatch(/linear-gradient|backdrop-filter/);
 
-    expect(chatRootCss.match(/--chat-floating-card-bg:\s*#fff;/g)).toHaveLength(2);
-    expect(chatRootCss.match(/--chat-floating-card-text:\s*#202020;/g)).toHaveLength(2);
+    expect(chatRootCss.match(/--chat-floating-card-bg:\s*(.+);/g)).toEqual([
+      '--chat-floating-card-bg: #fff;', '--chat-floating-card-bg: var(--bg);',
+    ]);
+    expect(chatRootCss.match(/--chat-floating-card-text:\s*(.+);/g)).toEqual([
+      '--chat-floating-card-text: #202020;', '--chat-floating-card-text: var(--text-strong);',
+    ]);
   });
 });

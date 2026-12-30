@@ -1140,7 +1140,8 @@
   background: color-mix(in srgb, var(--bg-subtle) 88%, var(--bg-panel));
 }
 .settings-general-select select:focus-visible {
-  border-color: var(--selected);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 /* The chevron renders as an <i class="od-icon"> font glyph, not an <svg>, so
    anchor it to the pill's right edge (inside the 42px right padding). */

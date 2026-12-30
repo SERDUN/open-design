@@ -44,9 +44,7 @@ for (const theme of ['light', 'dark', 'system-light', 'system-dark'] as const) {
     const shareButton = toolbar.getByRole('button', { name: 'Share', exact: true });
     await expect(exportButton).toBeVisible({ timeout: T.long });
     await expect(shareButton).toBeEnabled();
-    // This baseline ships light-only; legacy dark/system preferences must
-    // normalize to light. Do not manufacture a dark product with DOM patches.
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme.endsWith('dark') ? 'dark' : 'light');
 
     const capture = async (state: string) => {
       const computed = await toolbar.locator('button.chrome-action-unified').evaluateAll(buttons => buttons.map(button => {

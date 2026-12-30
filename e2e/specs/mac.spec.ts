@@ -1417,55 +1417,33 @@ desktopMacDescribe('mac desktop settings smoke', () => {
     });
   }, 45_000);
 
-  // #5517 removed the theme segmented control from Settings, so the packaged
-  // "preview then save" appearance loop is now driven by the accent swatches —
-  // the only appearance control the section still owns. The invariants under
-  // test are the same ones the theme leg used to prove: the edit previews
-  // immediately on the live document, and it survives the dialog closing via
-  // Save. The seeded `theme` is a LEGACY dark value: the theme setting is gone
-  // and the app ships light-only, so the packaged runtime must coerce it to
-  // light on read rather than carry it into the document.
-  test('previews and saves the desktop appearance preference', async () => {
-    await seedDesktopConfig(desktop, {
-      mode: 'api',
-      apiKey: 'sk-test',
-      baseUrl: 'https://api.anthropic.com',
-      model: 'claude-sonnet-4-5',
-      apiProtocol: 'anthropic',
-      apiProviderBaseUrl: 'https://api.anthropic.com',
-      agentId: null,
-      skillId: null,
-      designSystemId: null,
-      onboardingCompleted: true,
-      mediaProviders: {},
-      agentModels: {},
-      theme: 'dark',
-    }, 'theme');
-
-    await desktop.openSettings();
-    await openDesktopSettingsSection(desktop, 'Appearance');
-    await clickDesktopAccentSwatch(desktop, '#87ea5c');
-
+  test('applies the saved theme to the desktop window', async () => {
     await waitFor(async () => {
-      const snapshot = await readDesktopAppearanceSnapshot(desktop);
-      expect(snapshot.dialogOpen).toBe(true);
-      // Live preview lands on the document before anything is saved.
-      expect(snapshot.documentAccent).toBe('#87ea5c');
-      // The seeded legacy `dark` never reaches the document, and the coerced
-      // value is written back so the dark preference stops existing on disk.
-      expect(snapshot.documentTheme).toBe('light');
-      expect(snapshot.savedTheme).toBe('light');
+      const ready = await desktop.eval<boolean>(`
+        document.documentElement.dataset.odAppMounted === '1' &&
+        Boolean(localStorage.getItem(${JSON.stringify(STORAGE_KEY)}))
+      `);
+      expect(ready).toBe(true);
     });
 
-    await clickDesktopSettingsFooterButton(desktop, 'primary');
-
-    await waitFor(async () => {
-      const snapshot = await readDesktopAppearanceSnapshot(desktop);
-      expect(snapshot.dialogOpen).toBe(false);
-      expect(snapshot.documentAccent).toBe('#87ea5c');
-      expect(snapshot.savedAccent).toBe('#87ea5c');
-      expect(snapshot.savedTheme).toBe('light');
-    });
+    for (const theme of ['dark', 'light'] as const) {
+      await desktop.eval(`
+        (() => {
+          const key = ${JSON.stringify(STORAGE_KEY)};
+          const config = JSON.parse(localStorage.getItem(key) || '{}');
+          localStorage.setItem(key, JSON.stringify({ ...config, theme: ${JSON.stringify(theme)} }));
+          location.reload();
+          return true;
+        })()
+      `);
+      await waitFor(async () => {
+        expect(await readDesktopTheme(desktop)).toEqual({
+          documentTheme: theme,
+          nativeDark: theme === 'dark',
+          savedTheme: theme,
+        });
+      });
+    }
   }, 45_000);
 
   test('opens Local CLI settings and exposes Codex path fields from the desktop shell', async () => {
@@ -1965,14 +1943,6 @@ type DesktopLocalCliSnapshot = {
   selectedAgent: string | null;
 };
 
-type DesktopAppearanceSnapshot = {
-  dialogOpen: boolean;
-  documentAccent: string | null;
-  documentTheme: string | null;
-  savedAccent: string | null;
-  savedTheme: string | null;
-};
-
 type DesktopConnectorsSnapshot = {
   apiKeyLabelVisible: boolean;
   dialogOpen: boolean;
@@ -2084,47 +2054,6 @@ async function clickDesktopExecutionModeTab(
   expect(clicked).toBe(true);
 }
 
-/**
- * Click an accent swatch in the Settings › Appearance section.
- *
- * Replaces the old `clickDesktopSegmentButton` theme helper: the
- * 系统/浅色/深色 segmented control is gone (#5517 hid it, and the theme setting
- * was removed outright because the app ships light-only), leaving the accent
- * swatches as the only appearance control Settings still owns. Swatches carry
- * the hex as their aria-label (the default swatch is "Default accent color").
- */
-async function clickDesktopAccentSwatch(
-  desktop: DesktopHarness,
-  label: string,
-): Promise<void> {
-  const clicked = await desktop.eval<boolean>(`
-    (() => {
-      const swatch = document.querySelector(
-        '[role="dialog"] .pet-swatches [role="radio"][aria-label=' + ${JSON.stringify(JSON.stringify(label))} + ']',
-      );
-      if (!(swatch instanceof HTMLElement)) return false;
-      swatch.click();
-      return true;
-    })()
-  `);
-  expect(clicked).toBe(true);
-}
-
-async function clickDesktopSettingsFooterButton(
-  desktop: DesktopHarness,
-  className: 'ghost' | 'primary',
-): Promise<void> {
-  const clicked = await desktop.eval<boolean>(`
-    (() => {
-      const footerButton = document.querySelector('.modal-foot button.${className}');
-      if (!(footerButton instanceof HTMLElement)) return false;
-      footerButton.click();
-      return true;
-    })()
-  `);
-  expect(clicked).toBe(true);
-}
-
 async function readDesktopSettingsSnapshot(
   desktop: DesktopHarness,
 ): Promise<DesktopSettingsSnapshot> {
@@ -2163,18 +2092,14 @@ async function readDesktopSettingsSnapshot(
   `);
 }
 
-async function readDesktopAppearanceSnapshot(
-  desktop: DesktopHarness,
-): Promise<DesktopAppearanceSnapshot> {
-  return await desktop.eval<DesktopAppearanceSnapshot>(`
+async function readDesktopTheme(desktop: DesktopHarness) {
+  return desktop.eval<{ documentTheme: string | null; nativeDark: boolean; savedTheme: string | null }>(`
     (() => {
       const raw = window.localStorage.getItem(${JSON.stringify(STORAGE_KEY)});
       const config = raw ? JSON.parse(raw) : {};
       return {
-        dialogOpen: Boolean(document.querySelector('[role="dialog"]')),
-        documentAccent: document.documentElement.style.getPropertyValue('--accent').trim() || null,
         documentTheme: document.documentElement.getAttribute('data-theme'),
-        savedAccent: typeof config.accentColor === 'string' ? config.accentColor : null,
+        nativeDark: window.matchMedia('(prefers-color-scheme: dark)').matches,
         savedTheme: typeof config.theme === 'string' ? config.theme : null,
       };
     })()

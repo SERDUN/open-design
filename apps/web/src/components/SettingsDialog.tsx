@@ -1,5 +1,5 @@
 import { requestAmrModelCatalog } from '../runtime/amr-funding-feedback';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, SetStateAction } from 'react';
 import { Button, VisuallyHidden } from '@open-design/components';
 import type {
@@ -209,10 +209,7 @@ import {
   projectWorkspaceScopeReady,
   useProjectWorkspaceScope,
 } from '../collab/useProjectWorkspaceScope';
-import {
-  applyAppearanceToDocument,
-  resolveAccentColor,
-} from '../state/appearance';
+import { resolveAppTheme } from '../state/appearance';
 import { isAutosaveDraftOnlyChange } from '../App';
 import {
   FAILURE_SOUNDS,
@@ -1552,11 +1549,6 @@ export function SettingsDialog({
     ReadonlySet<string>
   >(() => new Set());
   const previousInitialRef = useRef(initial);
-  // Accent only — the theme is a constant now that the app ships light-only.
-  const lastSavedAppearanceRef = useRef({
-    accentColor: resolveAccentColor(initial.accentColor),
-  });
-
   useEffect(() => {
     onDraftChange?.(cfg);
   }, [cfg, onDraftChange]);
@@ -1566,12 +1558,6 @@ export function SettingsDialog({
   // The fire is keyed on section so a section bounce (open → switch →
   // close) emits one event per surface.
   const lastViewSectionRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    lastSavedAppearanceRef.current = {
-      accentColor: resolveAccentColor(initial.accentColor),
-    };
-  }, [initial.accentColor]);
 
   useEffect(() => {
     const previousInitial = previousInitialRef.current;
@@ -1624,14 +1610,6 @@ export function SettingsDialog({
     previousInitialRef.current = initial;
   }, [initial]);
 
-  // Revert the live theme preview to the most recently persisted appearance.
-  // That is the initial appearance until autosave succeeds; after autosave,
-  // closing Settings must not roll the document back to stale colors.
-  useLayoutEffect(() => {
-    return () => {
-      applyAppearanceToDocument(lastSavedAppearanceRef.current);
-    };
-  }, []);
   const [showApiKey, setShowApiKey] = useState(false);
   const byokProviderFormDraftsRef = useRef<Record<string, ByokProviderFormDraft>>({});
   const lastCustomByokProviderDraftKeysRef = useRef<Partial<Record<ApiProtocol, string>>>(
@@ -3374,9 +3352,6 @@ export function SettingsDialog({
           ) {
             committedClearedByokProviderKeyRef.current = null;
           }
-          lastSavedAppearanceRef.current = {
-            accentColor: resolveAccentColor(persistedSnapshot.accentColor),
-          };
           // If a newer edit landed while the request was in flight,
           // leave the status as 'pending' so the next debounce tick
           // owns the indicator instead of flashing "Saved".
@@ -3932,10 +3907,7 @@ export function SettingsDialog({
     integrations: { title: t('settings.mcpServerTitle'), subtitle: t('settings.mcpServerHint') },
     mcpClient: { title: t('settings.externalMcpTitle'), subtitle: t('settings.externalMcpHint') },
     language: { title: t('settings.language'), subtitle: t('settings.languageHint') },
-    // The theme setting is gone (the app ships light-only), so `appearance` has
-    // no copy of its own. It survives only as a legacy deep-link token that
-    // `normalizeSettingsSection` folds into General, so this entry can never be
-    // the active header — it exists to keep the Record exhaustive.
+    // Appearance deep links open General, where the theme setting lives.
     appearance: { title: t('settings.general'), subtitle: t('settings.generalHint') },
     critiqueTheater: {
       title: t('critiqueTheater.settingsNav'),
@@ -6017,6 +5989,27 @@ export function SettingsDialog({
                           {LOCALE_LABEL[code]} · {code}
                         </option>
                       ))}
+                    </select>
+                    <Icon name="chevron-down" size={14} />
+                  </label>
+                </div>
+              </div>
+
+              <div className="settings-general-block">
+                <div className="settings-general-field">
+                  <span className="settings-general-label">{t('settings.appearance')}</span>
+                  <label className="settings-general-select">
+                    <select
+                      value={resolveAppTheme(cfg.theme)}
+                      aria-label={t('settings.appearance')}
+                      onChange={(event) => {
+                        const theme = resolveAppTheme(event.target.value);
+                        setCfg((current) => ({ ...current, theme }));
+                      }}
+                    >
+                      <option value="light">{t('settings.themeLight')}</option>
+                      <option value="dark">{t('settings.themeDark')}</option>
+                      <option value="system">{t('settings.themeSystem')}</option>
                     </select>
                     <Icon name="chevron-down" size={14} />
                   </label>
