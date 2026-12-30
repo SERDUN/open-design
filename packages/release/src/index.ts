@@ -103,7 +103,7 @@ export function releaseChannelDescriptor(channel: string): ReleaseChannelDescrip
     displayLabel,
     githubReleaseEnabled: false,
     internal: true,
-    productName: `${PRODUCT_NAME} ${displayLabel}`,
+    productName: channel === "baydyk" ? PRODUCT_NAME : `${PRODUCT_NAME} ${displayLabel}`,
     releaseVersionField: "releaseVersion",
     storagePrefix: channel,
   };

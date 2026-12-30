@@ -56,6 +56,11 @@ describe("@open-design/release", () => {
     expect(releaseNamespace("prerelease")).toBe("release-prerelease");
     expect(releaseNamespace("prerelease", "win")).toBe("release-prerelease-win");
     expect(releaseNamespace("prerelease", "macIntel")).toBe("release-prerelease-intel");
+    expect(releaseInstallIdentity("baydyk")).toEqual({
+      appId: "io.open-design.desktop.baydyk",
+      executableName: "Open Design",
+      productName: "Open Design",
+    });
     expect(releaseChannelDescriptor("qa2")).toMatchObject({
       appId: "io.open-design.desktop.qa2",
       channel: "qa2",
