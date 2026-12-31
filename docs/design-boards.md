@@ -27,3 +27,6 @@ files, so editing a page never changes the board.
   when another one is selected or the page is closed; each save is one file
   version and one undo step. If the file changed meanwhile, the stored version
   wins and the page is reloaded with a notice.
+- **Comments** are the project's ordinary preview comments, so the ones made on
+  the board and in the file preview are the same list. Sent to the agent, a
+  comment is limited to its element, unlike a task about a whole page.

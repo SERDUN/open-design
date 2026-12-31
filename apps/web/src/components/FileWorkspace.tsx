@@ -4640,6 +4640,10 @@ export function FileWorkspace({
             readOnly={Boolean(viewerOnly)}
             workspaceContext={workspaceContext}
             onSendTask={commentSendDisabled ? undefined : onSendDesignBoardTask}
+            comments={previewComments}
+            onSaveComment={onSavePreviewComment}
+            onRemoveComment={onRemovePreviewComment}
+            onSendComments={commentSendDisabled ? undefined : onSendBoardCommentAttachments}
             onOpenFile={openFile}
             onRefreshFiles={onRefreshFiles}
           />
