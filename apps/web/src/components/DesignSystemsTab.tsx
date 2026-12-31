@@ -908,6 +908,9 @@ export function DesignSystemsTab({
   ];
 
   const showPresetFilters = designSystemCollection === 'official';
+  // With nothing to list, the page is one centred message. The official scope
+  // keeps its list column, because the filters that emptied it live there.
+  const showList = showPresetFilters || activeSystems.length > 0;
 
   if (loading) {
     return (
@@ -1071,7 +1074,11 @@ export function DesignSystemsTab({
           />
         </div>
       </div>
-      <div className={styles.root} data-testid="design-systems-tab">
+      <div
+        className={`${styles.root}${showList ? '' : ` ${styles.rootEmpty}`}`}
+        data-testid="design-systems-tab"
+      >
+      {showList ? (
       <aside className={styles.sidebar}>
         {showPresetFilters ? (
           <div className={styles.presetFilters}>
@@ -1133,6 +1140,7 @@ export function DesignSystemsTab({
           {renderSidebarList()}
         </div>
       </aside>
+      ) : null}
 
       <section className={styles.preview} data-testid="design-systems-preview">
         {renderPreview()}
@@ -1142,30 +1150,10 @@ export function DesignSystemsTab({
   );
 
   function renderSidebarList() {
-    if (designSystemCollection === 'enterprise') {
-      return (
-        <div className={styles.sidebarEmpty}>
-          <p className={styles.sidebarEmptyText}>{t('dsManager.enterpriseDsBody')}</p>
-        </div>
-      );
-    }
     if (activeSystems.length === 0) {
-      // `.root`'s grid always reserves a fixed 304px sidebar column (see
-      // DesignSystemsTab.module.css) whether or not this list has content. An
-      // empty `null` here leaves that column visibly blank, which reads as the
-      // detail pane's centered empty-state card sitting off-axis rather than
-      // page-centered. A short placeholder message gives the column real
-      // content so the two-pane split still looks intentional.
-      if (designSystemCollection === 'official') {
-        return (
-          <div className={styles.sidebarEmpty} data-testid="design-systems-empty">
-            <p className={styles.sidebarEmptyText}>{t('ds.emptyNoMatch')}</p>
-          </div>
-        );
-      }
       return (
-        <div className={styles.sidebarEmpty}>
-          <p className={styles.sidebarEmptyText}>{t('dsManager.emptyMine')}</p>
+        <div className={styles.sidebarEmpty} data-testid="design-systems-empty">
+          <p className={styles.sidebarEmptyText}>{t('ds.emptyNoMatch')}</p>
         </div>
       );
     }
@@ -1233,8 +1221,11 @@ export function DesignSystemsTab({
     // Empty scope — invite the relevant next action. The official scope only
     // runs dry behind a search, and the list column already says so, so this
     // pane stays a quiet placeholder instead of echoing that sentence.
-    const emptyText = designSystemCollection === 'official' ? null : t('dsManager.emptyMine');
-    const emptyTitle = designSystemCollection === 'mine'
+    const searching = filter.trim().length > 0;
+    const emptyText = designSystemCollection === 'official'
+      ? null
+      : t(searching ? 'ds.emptyNoMatch' : 'dsManager.emptyMine');
+    const emptyTitle = designSystemCollection === 'mine' && !searching
       ? t('dsManager.createTitle')
       : null;
     return (

@@ -131,6 +131,27 @@ describe('DesignSystemsTab', () => {
     await screen.findByTestId('design-kit-view-user:acme');
   });
 
+  it('shows one message and no list column when there are no systems of your own', () => {
+    render(
+      <DesignSystemsTab
+        systems={systems.filter((system) => system.source !== 'user')}
+        selectedId={null}
+        onSelect={() => {}}
+        onCreate={() => {}}
+        onOpenSystem={() => {}}
+      />,
+    );
+
+    expect(screen.getAllByText(/^No design systems yet/)).toHaveLength(1);
+    expect(screen.queryByTestId('design-systems-list')).toBeNull();
+
+    fireEvent.change(screen.getByTestId('design-systems-search'), { target: { value: 'zzz' } });
+    expect(screen.getAllByText('No design systems match your search.')).toHaveLength(1);
+
+    openOfficialPresets();
+    expect(screen.getByTestId('design-systems-list')).toBeTruthy();
+  });
+
   it('uses design-system scopes directly instead of a design-system/template switcher', () => {
     render(
       <DesignSystemsTab

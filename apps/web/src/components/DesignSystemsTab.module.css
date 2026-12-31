@@ -11,6 +11,12 @@
   gap: 20px;
   width: 100%;
 }
+/* Nothing to list: one message in the middle of the page, no list column. */
+.rootEmpty {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-height: calc(100dvh - 184px - var(--spacing-16));
+}
 
 .pageHeader {
   display: flex;
