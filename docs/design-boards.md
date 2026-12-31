@@ -35,3 +35,7 @@ files, so editing a page never changes the board.
   member of a group. Duplicating a page copies its file.
   Shortcuts: Ctrl/Cmd+D duplicate, Ctrl/Cmd+G group, `[` and `]` send to back
   and bring to front, arrows move by 10, with Shift by 50.
+- **Export** makes a PNG of the board or the selection, a PDF with one page per
+  screen, or a ZIP of the project. PNG and PDF are saved into the project. A PDF
+  page is a picture of the screen with the words laid over it unseen, so the
+  text can be selected and searched.

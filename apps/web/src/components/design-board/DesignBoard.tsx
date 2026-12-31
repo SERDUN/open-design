@@ -35,12 +35,13 @@ import { buildBoardCommentAttachments, commentsToAttachments } from '../../comme
 import type { Dict } from '../../i18n/types';
 import { fetchDesignBoard, saveDesignBoard } from '../../providers/boards';
 import { fetchProjectFileText, writeProjectBase64File, writeProjectTextFile } from '../../providers/registry';
+import { downloadProjectArchive } from '../../runtime/exports';
 import type { ChatCommentAttachment, ProjectFile } from '../../types';
 import { randomUUID } from '../../utils/uuid';
 import { Icon, type IconName } from '../Icon';
 import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
 import { BoardScreenView } from './BoardScreenView';
-import { exportBoardImage, screenTitle } from './board-export';
+import { boardSelection, exportBoardImage, exportBoardPdf, screenTitle } from './board-export';
 import {
   FRAME_INSETS,
   alignItems,
@@ -374,6 +375,7 @@ export function DesignBoard({
   const [request, setRequest] = useState('');
   const [sending, setSending] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const ready = status === 'ready' && stored !== null;
@@ -492,6 +494,7 @@ export function DesignBoard({
     // Moving focus here also commits an open inline editor (blur).
     surfaceRef.current?.focus({ preventScroll: true });
     setAddMenuOpen(false);
+    setExportMenuOpen(false);
     const point = localPoint(event);
     const world = toWorld(point, viewport);
     const itemId = targetId(event.target, 'data-board-item');
@@ -840,23 +843,43 @@ export function DesignBoard({
     }));
   };
 
-  async function exportImage() {
+  async function exportBoard(format: 'png' | 'pdf', onlySelection: boolean) {
+    setExportMenuOpen(false);
     if (!stored || exporting) return;
     setExporting(true);
     try {
-      const result = await exportBoardImage(stored, urlFor, t('board.groupName'));
+      const chosen = onlySelection ? boardSelection(stored, selection) : stored;
+      const result = format === 'pdf'
+        ? await exportBoardPdf(chosen, urlFor)
+        : await exportBoardImage(chosen, urlFor, t('board.groupName'));
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const target = `${path.replace(/\.board\.json$/i, '')}-${stamp}.png`;
+      const target = `${path.replace(/\.board\.json$/i, '')}-${stamp}.${format}`;
       const saved = result && await writeProjectBase64File(projectId, target, result.base64, workspaceContext);
       if (!saved) {
-        setNotice(t('common.exportImageFailed'));
+        setNotice(t('board.exportFailed'));
         return;
       }
       if (result.failed > 0) setNotice(t('board.exportPartial', { n: result.failed }));
       await onRefreshFiles();
       if (result.failed === 0) onOpenFile(saved.name);
     } catch {
-      setNotice(t('common.exportImageFailed'));
+      setNotice(t('board.exportFailed'));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function exportArchive() {
+    setExportMenuOpen(false);
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const saved = await downloadProjectArchive({
+        projectId,
+        fallbackTitle: path.replace(/\.board\.json$/i, ''),
+        workspaceContext: workspaceContext ?? null,
+      });
+      if (!saved) setNotice(t('board.exportFailed'));
     } finally {
       setExporting(false);
     }
@@ -880,6 +903,7 @@ export function DesignBoard({
       else if (interactiveId) setInteractiveId(null);
       else if (pageEditId) void pageEditorRef.current?.close();
       else if (addMenuOpen) setAddMenuOpen(false);
+      else if (exportMenuOpen) setExportMenuOpen(false);
       else {
         setGesture(null);
         setTool('select');
@@ -998,12 +1022,28 @@ export function DesignBoard({
         {readOnly ? null : (
           <>
             <span className={styles.separator} />
-            <ToolButton
-              icon={exporting ? 'spinner' : 'download'}
-              label={t('common.exportImage')}
-              disabled={exporting || board.items.length === 0}
-              onClick={() => void exportImage()}
-            />
+            <div className={styles.menuAnchor}>
+              <ToolButton
+                icon={exporting ? 'spinner' : 'download'}
+                label={t('board.export')}
+                active={exportMenuOpen}
+                disabled={exporting || board.items.length === 0}
+                onClick={() => setExportMenuOpen(!exportMenuOpen)}
+              />
+              {exportMenuOpen ? (
+                <div className={styles.menu} data-testid="board-export-menu">
+                  <button type="button" className={styles.menuItem} onClick={() => void exportBoard('png', false)}>{t('common.exportImage')}</button>
+                  <button type="button" className={styles.menuItem} onClick={() => void exportBoard('pdf', false)}>{t('common.exportPdf')}</button>
+                  {selectedItems.length > 0 ? (
+                    <button type="button" className={styles.menuItem} onClick={() => void exportBoard('png', true)}>{t('board.exportSelectionImage')}</button>
+                  ) : null}
+                  {selectedScreens.length > 0 ? (
+                    <button type="button" className={styles.menuItem} onClick={() => void exportBoard('pdf', true)}>{t('board.exportSelectionPdf')}</button>
+                  ) : null}
+                  <button type="button" className={styles.menuItem} onClick={() => void exportArchive()}>{t('common.exportZip')}</button>
+                </div>
+              ) : null}
+            </div>
             <span
               className={state.saveState === 'error' ? styles.saveError : styles.saveState}
               role="status"

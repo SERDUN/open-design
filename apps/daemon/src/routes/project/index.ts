@@ -1499,18 +1499,27 @@ const URL_PREVIEW_SNAPSHOT_BRIDGE = `<script data-od-url-snapshot-bridge>
     'padding','padding-top','padding-right','padding-bottom','padding-left',
     'border','border-top','border-right','border-bottom','border-left','border-radius',
     'font','font-family','font-size','font-weight','font-style','line-height','letter-spacing',
-    'color','background-color','opacity','transform','transform-origin','overflow','overflow-x','overflow-y',
+    'color','background-color','opacity','transform','transform-origin','translate','rotate','scale','overflow','overflow-x','overflow-y',
     'white-space','text-align','vertical-align','object-fit','object-position',
     'flex','flex-direction','flex-wrap','flex-grow','flex-shrink','flex-basis',
     'grid','grid-template-columns','grid-template-rows','grid-column','grid-row',
     'gap','row-gap','column-gap','align-items','align-content','align-self',
     'justify-items','justify-content','justify-self','inset','top','right','bottom','left',
-    'z-index','box-shadow','text-shadow'
+    'z-index','box-shadow','text-shadow',
+    'background-image','background-size','background-position','background-repeat','background-origin','background-clip',
+    'border-top-left-radius','border-top-right-radius','border-bottom-left-radius','border-bottom-right-radius',
+    'border-collapse','border-spacing','outline','outline-offset','aspect-ratio','order','float','clear',
+    'filter','backdrop-filter','clip-path','mix-blend-mode','mask-image','mask-size','mask-position','mask-repeat',
+    'text-transform','text-decoration','text-overflow','text-indent','word-break','overflow-wrap','word-spacing','direction','writing-mode',
+    'font-variant-numeric','font-feature-settings','list-style','-webkit-line-clamp','-webkit-box-orient','-webkit-text-fill-color',
+    'fill','fill-opacity','stroke','stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray','stroke-dashoffset','stroke-opacity'
   ];
   function copyComputedStyle(source, target){
     if (!source || !target || source.nodeType !== 1 || target.nodeType !== 1) return;
     var computed = window.getComputedStyle(source);
     var style = target.getAttribute('style') || '';
+    // An authored style may end without the semicolon the next one needs.
+    if (style && !/;\\s*$/.test(style)) style += ';';
     for (var i = 0; i < SNAPSHOT_STYLE_PROPS.length; i++){
       var prop = SNAPSHOT_STYLE_PROPS[i];
       var value = computed.getPropertyValue(prop);
@@ -1641,6 +1650,112 @@ const URL_PREVIEW_SNAPSHOT_BRIDGE = `<script data-od-url-snapshot-bridge>
       return samples > 8;
     } catch (_) { return false; }
   }
+  // A picture made from an SVG loads nothing from outside, so everything it
+  // needs has to travel inside: images, backgrounds and fonts as data URLs.
+  var ASSET_TIMEOUT_MS = 4000;
+  var assets = {};
+  function asDataUrl(address){
+    if (/^data:/i.test(address)) return Promise.resolve(address);
+    if (!assets[address]) {
+      var loaded = fetch(address).then(function(response){
+        if (!response.ok) throw new Error(String(response.status));
+        return response.blob();
+      }).then(function(blob){
+        return new Promise(function(resolve, reject){
+          var reader = new FileReader();
+          reader.onload = function(){ resolve(String(reader.result)); };
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      });
+      var late = new Promise(function(resolve){ setTimeout(function(){ resolve(null); }, ASSET_TIMEOUT_MS); });
+      assets[address] = Promise.race([loaded, late]).catch(function(){ return null; });
+    }
+    return assets[address];
+  }
+  // Every url(...) of a CSS text, read against the address the text came from.
+  function embedCssUrls(css, base){
+    var pattern = /url\\(\\s*(?:"([^"]*)"|'([^']*)'|([^)"'\\s]+))\\s*\\)/g;
+    var found = {};
+    css.replace(pattern, function(_, a, b, c){
+      var address = a || b || c;
+      if (address && !/^(data:|#)/i.test(address)) found[address] = true;
+      return '';
+    });
+    return Promise.all(Object.keys(found).map(function(address){
+      var full;
+      try { full = new URL(address, base).href; } catch (_) { return null; }
+      return asDataUrl(full).then(function(data){ if (data) found[address] = data; });
+    })).then(function(){
+      return css.replace(pattern, function(whole, a, b, c){
+        var data = found[a || b || c];
+        return typeof data === 'string' ? 'url("' + data + '")' : whole;
+      });
+    });
+  }
+  function usesRange(range, letters){
+    if (!range) return true;
+    return range.split(',').some(function(part){
+      var match = /U\\+([0-9A-F?]+)(?:-([0-9A-F]+))?/i.exec(part);
+      if (!match) return true;
+      var low = parseInt(match[1].replace(/\\?/g, '0'), 16);
+      var high = parseInt(match[2] || match[1].replace(/\\?/g, 'F'), 16);
+      return letters.some(function(code){ return code >= low && code <= high; });
+    });
+  }
+  // The page's own rules: they carry what computed styles cannot, pseudo-elements
+  // above all. Font files only for the letters that are on the page.
+  function pageCss(){
+    var letters = {};
+    Array.from(document.body ? document.body.textContent || '' : '').forEach(function(letter){ letters[letter.codePointAt(0)] = true; });
+    letters = Object.keys(letters).map(Number);
+    var sheets = Array.prototype.map.call(document.styleSheets, function(sheet){
+      if (sheet.disabled || (sheet.media && sheet.media.mediaText && !window.matchMedia(sheet.media.mediaText).matches)) return '';
+      var base = sheet.href || document.baseURI;
+      var text;
+      try {
+        text = Promise.resolve(Array.prototype.map.call(sheet.cssRules, function(rule){ return rule.cssText; }).join('\\n'));
+      } catch (_) {
+        // Another origin's sheet keeps its rules to itself but may let us read the file.
+        text = sheet.href ? fetch(sheet.href).then(function(response){ return response.ok ? response.text() : ''; }) : Promise.resolve('');
+      }
+      return text.then(function(css){
+        var used = css.replace(/\\/\\*[\\s\\S]*?\\*\\//g, '').replace(/@import[^;]+;/gi, '').replace(/@font-face\\s*\\{[^}]*\\}/gi, function(face){
+          var range = /unicode-range\\s*:\\s*([^;}]+)/i.exec(face);
+          return usesRange(range && range[1], letters) ? face : '';
+        });
+        return embedCssUrls(used, base);
+      }).catch(function(){ return ''; });
+    });
+    return Promise.all(sheets).then(function(parts){
+      // Styles are pinned to what is on screen; nothing should play from its start.
+      return parts.join('\\n') + '\\n*,*::before,*::after{animation:none!important;transition:none!important}';
+    });
+  }
+  function embedImages(clone){
+    var images = Array.prototype.slice.call(clone.querySelectorAll('img[src], image'));
+    return Promise.all(images.map(function(img){
+      var name = img.hasAttribute('src') ? 'src' : 'href';
+      var address = img.getAttribute(name) || img.getAttribute('xlink:href');
+      ['srcset', 'sizes', 'loading'].forEach(function(attribute){ img.removeAttribute(attribute); });
+      var full;
+      try { full = new URL(address, document.baseURI).href; } catch (_) { return null; }
+      return asDataUrl(full).then(function(data){
+        if (data) img.setAttribute(name, data);
+        // A picture nobody can read is an empty box, not a broken-image sign.
+        else if (name === 'src') { img.removeAttribute('src'); img.removeAttribute('alt'); }
+      });
+    }));
+  }
+  function embedInlineStyles(clone){
+    var styled = Array.prototype.filter.call(clone.querySelectorAll('[style*="url("]'), function(el){
+      return /url\\((?!\\s*["']?(data:|#))/i.test(el.getAttribute('style'));
+    });
+    return Promise.all(styled.map(function(el){
+      return embedCssUrls(el.getAttribute('style'), document.baseURI).then(function(style){ el.setAttribute('style', style); });
+    }));
+  }
+  function escapeXmlText(value){ return value.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
   function renderSnapshot(id){
     var w = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
     var h = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
@@ -1653,6 +1768,13 @@ const URL_PREVIEW_SNAPSHOT_BRIDGE = `<script data-od-url-snapshot-bridge>
     inlineSnapshotStyles(document.documentElement, clone);
     pruneHiddenSnapshotNodes(document.documentElement, clone);
     stripSnapshotResources(clone);
+    Promise.all([pageCss(), embedImages(clone), embedInlineStyles(clone)]).then(function(parts){
+      drawSnapshot(id, clone, parts[0], w, h, docW, docH, dpr, bgColor);
+    }).catch(function(err){
+      window.parent.postMessage({ type: 'od:snapshot:result', id: id, error: String(err && err.message || err) }, '*');
+    });
+  }
+  function drawSnapshot(id, clone, css, w, h, docW, docH, dpr, bgColor){
     var scroll = scrollOffset();
     var cloneBody = clone.querySelector('body');
     var rootStyle = clone.getAttribute('style') || '';
@@ -1663,7 +1785,7 @@ const URL_PREVIEW_SNAPSHOT_BRIDGE = `<script data-od-url-snapshot-bridge>
       'width:' + docW + 'px;height:' + docH + 'px;overflow:visible;';
     var html = '<div xmlns="http://www.w3.org/1999/xhtml" style="' + escapeAttribute(wrapperStyle) + '">' + bodyContent + '</div>';
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">' +
-      '<foreignObject x="0" y="0" width="' + docW + '" height="' + docH + '">' + html + '</foreignObject></svg>';
+      '<foreignObject x="0" y="0" width="' + docW + '" height="' + docH + '"><style xmlns="http://www.w3.org/1999/xhtml">' + escapeXmlText(css) + '</style>' + html + '</foreignObject></svg>';
     var img = new Image();
     img.onload = function(){
       try {
@@ -1690,8 +1812,58 @@ const URL_PREVIEW_SNAPSHOT_BRIDGE = `<script data-od-url-snapshot-bridge>
     };
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
+  // Words of the page with their place in the picture, one entry per line a word
+  // is on, so a PDF of the picture can still be searched and copied from.
+  var MAX_WORDS = 20000;
+  function collectWords(){
+    var words = [];
+    var w = window.innerWidth, h = window.innerHeight;
+    var range = document.createRange();
+    function push(text, rect){
+      if (!text || rect.width < 1 || rect.height < 1) return;
+      if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= w || rect.top >= h) return;
+      words.push({ text: text, x: rect.left, y: rect.top, w: rect.width, h: rect.height });
+    }
+    var walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+    for (var node = walker.nextNode(); node && words.length < MAX_WORDS; node = walker.nextNode()) {
+      var parent = node.parentElement;
+      if (!parent || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(parent.tagName)) continue;
+      if (parent.checkVisibility && !parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      var pattern = /\\S+/g;
+      for (var match = pattern.exec(node.data); match; match = pattern.exec(node.data)) {
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        var rects = range.getClientRects();
+        if (rects.length === 1) { push(match[0], rects[0]); continue; }
+        // Broken over lines: take it letter by letter and join what shares a line.
+        var line = null, offset = match.index;
+        Array.from(match[0]).forEach(function(letter){
+          range.setStart(node, offset);
+          offset += letter.length;
+          range.setEnd(node, offset);
+          var rect = range.getBoundingClientRect();
+          if (line && Math.abs(rect.top - line.top) < rect.height / 2) {
+            line.text += letter;
+            line.left = Math.min(line.left, rect.left);
+            line.right = Math.max(line.right, rect.right);
+          } else {
+            if (line) push(line.text, { left: line.left, right: line.right, top: line.top, bottom: line.top + line.height, width: line.right - line.left, height: line.height });
+            line = { text: letter, left: rect.left, right: rect.right, top: rect.top, height: rect.height };
+          }
+        });
+        if (line) push(line.text, { left: line.left, right: line.right, top: line.top, bottom: line.top + line.height, width: line.right - line.left, height: line.height });
+      }
+    }
+    return words;
+  }
   window.addEventListener('message', function(ev){
     var data = ev && ev.data;
+    if (data && data.type === 'od:page-words' && data.id) {
+      var words = [];
+      try { words = collectWords(); } catch (_) {}
+      window.parent.postMessage({ type: 'od:page-words:result', id: String(data.id), words: words }, '*');
+      return;
+    }
     if (!data || data.type !== 'od:snapshot' || !data.id) return;
     waitForImages().then(function(){ renderSnapshot(String(data.id)); });
   });

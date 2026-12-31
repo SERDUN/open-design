@@ -676,18 +676,27 @@ function injectSnapshotBridge(doc: string): string {
     'padding','padding-top','padding-right','padding-bottom','padding-left',
     'border','border-top','border-right','border-bottom','border-left','border-radius',
     'font','font-family','font-size','font-weight','font-style','line-height','letter-spacing',
-    'color','background-color','opacity','transform','transform-origin','overflow','overflow-x','overflow-y',
+    'color','background-color','opacity','transform','transform-origin','translate','rotate','scale','overflow','overflow-x','overflow-y',
     'white-space','text-align','vertical-align','object-fit','object-position',
     'flex','flex-direction','flex-wrap','flex-grow','flex-shrink','flex-basis',
     'grid','grid-template-columns','grid-template-rows','grid-column','grid-row',
     'gap','row-gap','column-gap','align-items','align-content','align-self',
     'justify-items','justify-content','justify-self','inset','top','right','bottom','left',
-    'z-index','box-shadow','text-shadow'
+    'z-index','box-shadow','text-shadow',
+    'background-image','background-size','background-position','background-repeat','background-origin','background-clip',
+    'border-top-left-radius','border-top-right-radius','border-bottom-left-radius','border-bottom-right-radius',
+    'border-collapse','border-spacing','outline','outline-offset','aspect-ratio','order','float','clear',
+    'filter','backdrop-filter','clip-path','mix-blend-mode','mask-image','mask-size','mask-position','mask-repeat',
+    'text-transform','text-decoration','text-overflow','text-indent','word-break','overflow-wrap','word-spacing','direction','writing-mode',
+    'font-variant-numeric','font-feature-settings','list-style','-webkit-line-clamp','-webkit-box-orient','-webkit-text-fill-color',
+    'fill','fill-opacity','stroke','stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray','stroke-dashoffset','stroke-opacity'
   ];
   function copyComputedStyle(source, target){
     if (!source || !target || source.nodeType !== 1 || target.nodeType !== 1) return;
     var computed = window.getComputedStyle(source);
     var style = target.getAttribute('style') || '';
+    // An authored style may end without the semicolon the next one needs.
+    if (style && !/;\\s*$/.test(style)) style += ';';
     for (var i = 0; i < SNAPSHOT_STYLE_PROPS.length; i++){
       var prop = SNAPSHOT_STYLE_PROPS[i];
       var value = computed.getPropertyValue(prop);

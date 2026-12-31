@@ -3939,6 +3939,10 @@ export interface Dict {
   'board.fit': string;
   'board.group': string;
   'board.groupName': string;
+  'board.export': string;
+  'board.exportSelectionImage': string;
+  'board.exportSelectionPdf': string;
+  'board.exportFailed': string;
   'board.newPage': string;
   'board.alignCenter': string;
   'board.alignTop': string;

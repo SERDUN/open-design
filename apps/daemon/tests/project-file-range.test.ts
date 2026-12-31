@@ -1566,6 +1566,13 @@ describe('GET /api/projects/:id/raw/* range request route', () => {
     const html = await bridged.text();
     expect(html).toContain('data-od-url-snapshot-bridge');
     expect(html).toContain("type: 'od:snapshot:result'");
+    // The picture is made from an SVG, which loads nothing from outside: the
+    // page's rules, images and fonts have to go in, and the script must parse.
+    expect(html).toContain('function embedCssUrls');
+    expect(html).toContain('function embedImages');
+    const script = /<script data-od-url-snapshot-bridge[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+    expect(script.length).toBeGreaterThan(0);
+    expect(() => new Function(script)).not.toThrow();
     expect(html).not.toContain('data-od-url-scroll-bridge');
     expect(html).not.toContain('data-od-url-selection-bridge');
   });
