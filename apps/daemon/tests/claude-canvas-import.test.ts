@@ -18,6 +18,10 @@ const canvas = {
     area: { kind: 'section', x: -50, y: -50, w: 600, h: 1000, name: 'Start' },
     box: { kind: 'rect', x: 1, y: 2, w: 30, h: 40, color: 'teal' },
     doodle: { kind: 'pen', x: 1, y: 2, d: 'M 0 0' },
+    curve: { kind: 'pen', x: 1, y: 2, w: 200, h: 100, color: 'red', d: 'M 0 50 C 50 0 100 0 150 50', d1: ' L 200 100' },
+    up: { kind: 'arrow', x: 300, y: 100, x2: 100, y2: 40 },
+    down: { kind: 'arrow', x: 5, y: 0, x2: 5, y2: 90 },
+    flat: { kind: 'line', x: 10, y: 20 },
   },
 };
 const input = [
@@ -52,7 +56,13 @@ describe('Claude Design canvas import', () => {
     expect((item('title') as { textSize: number }).textSize).toBeLessThan(20);
     expect(item('sticky')).toMatchObject({ type: 'note', color: 'orange', page: 'two' });
     expect(item('sticky').h).toBeGreaterThan(200);
-    expect(item('box')).toMatchObject({ shape: 'rectangle', color: 'green' });
+    expect(item('box')).toMatchObject({ shape: 'rectangle', color: 'teal' });
+    expect(item('curve')).toMatchObject({ shape: 'path', color: 'red', path: 'M 0 500 C 250 0 500 0 750 500 L 1000 1000' });
+    expect(item('up')).toMatchObject({ shape: 'line', x: 100, y: 40, w: 200, h: 60, arrow: 'start' });
+    expect(item('up')).not.toHaveProperty('rising');
+    expect(item('down')).toMatchObject({ x: 5, y: 0, h: 90, arrow: 'end' });
+    expect(item('flat')).toMatchObject({ x: 10, y: 20, w: 160 });
+    expect(item('flat')).not.toHaveProperty('arrow');
     expect(board.groups).toEqual([{ id: 'area', title: 'Start' }]);
     expect(item('doodle')).toBeUndefined();
   });

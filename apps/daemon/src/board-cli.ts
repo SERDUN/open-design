@@ -36,7 +36,8 @@ export const BOARD_USAGE = `Usage:
   od board connect <projectId> <board> <from.html> <to.html> [--label <text>]
   od board note    <projectId> <board> (--prompt <text> | --prompt-file <path|->) [--x <n> --y <n>]
   od board shape   <projectId> <board> <rectangle|ellipse|line|text>
-                     [--x <n> --y <n>] [--width <n> --height <n>] [--color <none|yellow|orange|pink|purple|blue|green|gray>]
+                     [--x <n> --y <n>] [--width <n> --height <n>] [--color <none|yellow|orange|red|pink|purple|blue|teal|green|gray>]
+                     [--arrow]
                      [--prompt <text> | --prompt-file <path|->] [--text-size <n>]
   od board page    <projectId> <board> <add|remove> <name>
   od board page    <projectId> <board> rename <name> <new name>
@@ -61,7 +62,7 @@ export const BOARD_STRING_FLAGS = new Set([
   'daemon-url', 'workspace', 'workspace-member', 'x', 'y', 'width', 'height', 'frame', 'title',
   'label', 'prompt', 'prompt-file', 'expected-revision', 'color', 'text-size', 'page',
 ]);
-export const BOARD_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'empty']);
+export const BOARD_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'empty', 'arrow']);
 
 /** How often a read-modify-write starts over when someone else saved first. */
 const MAX_ATTEMPTS = 5;
@@ -282,7 +283,8 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
       }
       case 'shape': {
         const shape = DESIGN_BOARD_SHAPES.find((candidate) => candidate === rest[0]);
-        if (!shape) throw new BoardUsageError(`a shape is required: ${DESIGN_BOARD_SHAPES.join(', ')}`);
+        if (!shape || shape === 'path') throw new BoardUsageError(`a shape is required: ${DESIGN_BOARD_SHAPES.filter((kind) => kind !== 'path').join(', ')}`);
+        if (flags.arrow && shape !== 'line') throw new BoardUsageError('--arrow is for lines');
         const color = DESIGN_BOARD_SHAPE_COLORS.find((candidate) => candidate === (flags.color ?? 'none'));
         if (!color) throw new BoardUsageError(`--color must be one of: ${DESIGN_BOARD_SHAPE_COLORS.join(', ')}`);
         const text = promptText(flags);
@@ -306,6 +308,7 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
             color,
             text,
             textSize,
+            ...(flags.arrow ? { arrow: 'end' } : {}),
             ...wantedPage(board),
           }],
         }));

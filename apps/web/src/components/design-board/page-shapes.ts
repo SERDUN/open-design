@@ -1,11 +1,10 @@
-import type { DesignBoardShapeKind } from '@open-design/contracts';
 import type { ManualEditNewElement } from '../../edit-mode/source-patches';
-import type { DrawnBox } from './board-geometry';
+import type { DrawnBox, DrawnShapeKind } from './board-geometry';
 
 const LINE_THICKNESS = 4;
 
 /** What a drawn shape becomes in a page: a plain element the panel can restyle. */
-export function shapeElement(kind: DesignBoardShapeKind, box: DrawnBox, label: string): ManualEditNewElement {
+export function shapeElement(kind: DrawnShapeKind, box: DrawnBox, label: string): ManualEditNewElement {
   const at = { position: 'absolute', left: `${box.x}px`, top: `${box.y}px` };
   if (kind === 'text') {
     return { tag: 'p', label, text: label, styles: { ...at, width: `${box.w}px`, margin: '0', 'font-size': '24px', 'line-height': '1.3' } };

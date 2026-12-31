@@ -27,6 +27,16 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+/** Words are found one by one; readers need the spaces between them written out. */
+function withSpaces(words: readonly PageWord[]): PageWord[] {
+  return words.flatMap((word, index) => {
+    const next = words[index + 1];
+    const right = word.x + word.w;
+    const sameLine = next && Math.abs(next.y - word.y) < word.h / 2 && next.x >= right - 1;
+    return sameLine ? [word, { text: ' ', x: right, y: word.y, w: Math.max(1, next.x - right), h: word.h }] : [word];
+  });
+}
+
 /**
  * A PDF with one picture per page and the page's words over it, unseen but
  * there to select, copy and search in any script.
@@ -36,7 +46,8 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
  * the ToUnicode map says what each code reads as.
  */
 export async function buildPicturePdf(pages: readonly PdfPage[]): Promise<Uint8Array> {
-  const chars = [...new Set(pages.flatMap((page) => page.words.flatMap((word) => Array.from(word.text))))];
+  const pageWords = pages.map((page) => withSpaces(page.words));
+  const chars = [...new Set(pageWords.flat().flatMap((word) => Array.from(word.text)))];
   const place = new Map(chars.map((char, index) => [char, {
     font: Math.floor(index / CODES_PER_FONT),
     code: (index % CODES_PER_FONT) + 1,
@@ -89,13 +100,13 @@ export async function buildPicturePdf(pages: readonly PdfPage[]): Promise<Uint8A
   }
 
   const kids: number[] = [];
-  for (const page of pages) {
+  for (const [index, page] of pages.entries()) {
     const [w, h] = [page.w * UNIT, page.h * UNIT];
     const { width, height, rgb } = page.picture;
     const image = await addStream(
       `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8`, rgb,
     );
-    const text = page.words.map((word) => {
+    const text = pageWords[index]!.map((word) => {
       const letters = Array.from(word.text).map((char) => place.get(char)!);
       const size = word.h * UNIT;
       // Every glyph is one em wide; squeeze them to the width the word has.

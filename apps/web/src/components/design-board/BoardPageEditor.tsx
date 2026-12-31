@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@open-design/components';
-import type { DesignBoardShapeKind, WorkspaceCollabContext } from '@open-design/contracts';
+import type { WorkspaceCollabContext } from '@open-design/contracts';
 import {
   applyManualEditPatch,
   duplicateManualEditElements,
@@ -49,7 +49,7 @@ import { randomUUID } from '../../utils/uuid';
 import { Icon } from '../Icon';
 import { ManualEditPanel, emptyManualEditDraft, type ManualEditDraft } from '../ManualEditPanel';
 import { ShapeDrawing } from './BoardShapeView';
-import { drawnBox, type DrawnBox, type Point } from './board-geometry';
+import { drawnBox, type DrawnBox, type DrawnShapeKind, type Point } from './board-geometry';
 import { BOARD_SCREEN_SANDBOX } from './board-screen-url';
 import { shapeElement } from './page-shapes';
 import { readPageLayers, textContrast } from './page-layers';
@@ -72,7 +72,7 @@ export interface BoardPageEditorProps {
   sidebar: HTMLElement | null;
   title: string;
   /** The drawing tool in hand, if any: the next drag adds this to the page. */
-  drawing: DesignBoardShapeKind | null;
+  drawing: DrawnShapeKind | null;
   onDrawn: () => void;
   onSaved: () => Promise<unknown> | unknown;
   onClosed: () => void;
@@ -88,7 +88,7 @@ const HISTORY_LIMIT = 50;
 const PAGE_ANSWER_MS = 2_000;
 
 const EDIT_MODE = { type: 'od-edit-mode', enabled: true, canvasTools: true };
-const SHAPE_LABELS: Record<DesignBoardShapeKind, keyof Dict> = {
+const SHAPE_LABELS: Record<DrawnShapeKind, keyof Dict> = {
   rectangle: 'sketch.toolRect',
   ellipse: 'board.ellipse',
   line: 'board.line',
@@ -408,7 +408,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
   const groupName = () => `group-${randomUUID().slice(0, 8)}`;
 
   /** Add what was drawn, in page pixels, where the page says it belongs. */
-  const insertDrawn = useCallback(async (kind: DesignBoardShapeKind, box: DrawnBox) => {
+  const insertDrawn = useCallback(async (kind: DrawnShapeKind, box: DrawnBox) => {
     if (!await saveSelected()) return;
     const id = `drop-${Date.now()}`;
     const place = await ask(

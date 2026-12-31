@@ -26,6 +26,7 @@ import {
   designBoardScreenId,
   designBoardVariantFiles,
   freeDesignBoardSpot,
+  hasDesignBoardLabel,
   moveToDesignBoardPage,
   removeDesignBoardItems,
   removeDesignBoardPage,
@@ -51,16 +52,18 @@ import { Icon, type IconName } from '../Icon';
 import { BoardPages } from './BoardPages';
 import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
 import { BoardScreenView } from './BoardScreenView';
-import { ShapeDrawing, noteTextStyle, shapeTextStyle } from './BoardShapeView';
+import { ShapeDrawing, noteColor, noteTextStyle, shapeColors, shapeTextStyle } from './BoardShapeView';
 import { boardSelection, exportBoardImage, exportBoardPdf, screenTitle, textBoxHeight } from './board-export';
 import {
   FRAME_INSETS,
   alignItems,
   boardRect,
+  arrowSide,
   chooseLiveScreens,
   connectorLine,
   distributeItems,
   drawnBox,
+  drawnPath,
   expandToGroups,
   fitViewport,
   groupRect,
@@ -75,6 +78,7 @@ import {
   toWorld,
   zoomAt,
   type Alignment,
+  type DrawnShapeKind,
   type Point,
   type Snap,
   type Viewport,
@@ -83,12 +87,20 @@ import { boardScreenUrl } from './board-screen-url';
 import { BoardSession, type BoardSessionState } from './board-session';
 import styles from './DesignBoard.module.css';
 
-type Tool = 'select' | 'pan' | 'note' | 'connect' | 'comment' | DesignBoardShapeKind;
+type Tool = 'select' | 'pan' | 'note' | 'connect' | 'comment' | 'arrow' | DesignBoardShapeKind;
 
-const drawingTool = (tool: Tool): DesignBoardShapeKind | null => DESIGN_BOARD_SHAPES.find((shape) => shape === tool) ?? null;
+/** What the tool leaves on the canvas. */
+const drawingTool = (tool: Tool): DesignBoardShapeKind | null => (
+  tool === 'arrow' ? 'line' : DESIGN_BOARD_SHAPES.find((shape) => shape === tool) ?? null
+);
+/** The same for a page, which has no arrows and no freehand lines. */
+const pageDrawingTool = (tool: Tool): DrawnShapeKind | null => {
+  const shape = tool === 'arrow' ? null : drawingTool(tool);
+  return shape === 'path' ? null : shape;
+};
 /** By physical key, so they work on any layout. */
 const TOOL_KEYS: Partial<Record<string, Tool>> = {
-  KeyV: 'select', KeyH: 'pan', KeyN: 'note', KeyR: 'rectangle', KeyO: 'ellipse', KeyL: 'line', KeyT: 'text',
+  KeyV: 'select', KeyH: 'pan', KeyN: 'note', KeyR: 'rectangle', KeyO: 'ellipse', KeyL: 'line', KeyA: 'arrow', KeyP: 'path', KeyT: 'text',
 };
 
 /** What the comment card is about: a new spot on a page, or a saved comment. */
@@ -101,7 +113,7 @@ type Gesture =
   | { kind: 'move'; start: Point; ids: Set<string>; dx: number; dy: number; guides: Snap['guides'] }
   | { kind: 'resize'; start: Point; id: string; edge: 'x' | 'y' | 'xy'; dw: number; dh: number }
   | { kind: 'marquee'; start: Point; end: Point; keep: Set<string> }
-  | { kind: 'draw'; item: DesignBoardShape; start: Point; end: Point }
+  | { kind: 'draw'; item: DesignBoardShape; start: Point; end: Point; points: readonly Point[] }
   | { kind: 'connect'; from: string; end: Point };
 
 interface Editing {
@@ -185,12 +197,17 @@ function applyGesture(board: DesignBoardDocument, gesture: Gesture | null): Desi
   return board;
 }
 
-function newShape(shape: DesignBoardShapeKind, start: Point, end: Point, even: boolean, id: string): DesignBoardShape {
+function newShape(shape: DrawnShapeKind, start: Point, end: Point, even: boolean, id: string, arrow: boolean): DesignBoardShape {
   const { rising, ...box } = drawnBox(shape, start, end, even);
   return {
     type: 'shape', id, ...box, w: Math.max(1, box.w), h: Math.max(1, box.h), shape,
     color: 'none', text: '', textSize: DESIGN_BOARD_TEXT_SIZE, ...(rising ? { rising: true } : {}),
+    ...(arrow ? { arrow: arrowSide({ ...box, rising }, end) } : {}),
   };
+}
+
+function freehandShape(points: readonly Point[], step: number, id: string): DesignBoardShape {
+  return { type: 'shape', id, shape: 'path', color: 'none', text: '', textSize: DESIGN_BOARD_TEXT_SIZE, ...drawnPath(points, step) };
 }
 
 function blankPage(title: string): string {
@@ -348,10 +365,12 @@ const LineIcon = ({ path }: { path: string }) => (
     <path d={path} />
   </svg>
 );
-const SHAPE_TOOLS: readonly { shape: DesignBoardShapeKind; label: keyof Dict; path: string }[] = [
+const SHAPE_TOOLS: readonly { shape: DesignBoardShapeKind | 'arrow'; label: keyof Dict; path: string }[] = [
   { shape: 'rectangle', label: 'sketch.toolRect', path: 'M4 5h16v14H4z' },
   { shape: 'ellipse', label: 'board.ellipse', path: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16' },
   { shape: 'line', label: 'board.line', path: 'M5 19L19 5' },
+  { shape: 'arrow', label: 'sketch.toolArrow', path: 'M5 19L19 5M10 5h9v9' },
+  { shape: 'path', label: 'sketch.toolPen', path: 'M4 17c3-9 6-9 8-4s5 5 8-6' },
 ];
 const LayerIcon = ({ front = false }: { front?: boolean }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
@@ -594,9 +613,10 @@ export function DesignBoard({
     if (shape) {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
-      const item = newShape(shape, world, world, false, `shape-${randomUUID()}`);
+      const id = `shape-${randomUUID()}`;
+      const item = shape === 'path' ? freehandShape([world], 0, id) : newShape(shape, world, world, false, id, tool === 'arrow');
       setSelection(new Set());
-      setGesture({ kind: 'draw', item, start: world, end: world });
+      setGesture({ kind: 'draw', item, start: world, end: world, points: [world] });
       return;
     }
     // Pages answer the comment tool themselves; between them there is nothing to name.
@@ -655,7 +675,15 @@ export function DesignBoard({
     if (current.kind === 'connect') setGesture({ ...current, end: world });
     else if (current.kind === 'draw') {
       const { item, start } = current;
-      setGesture({ ...current, end: world, item: newShape(item.shape, start, world, event.shiftKey, item.id) });
+      const points = [...current.points, world];
+      setGesture({
+        ...current,
+        end: world,
+        points,
+        item: item.shape === 'path'
+          ? freehandShape(points, 2 / viewport.zoom, item.id)
+          : newShape(item.shape, start, world, event.shiftKey, item.id, tool === 'arrow'),
+      });
     }
     else if (current.kind === 'marquee') {
       const area = rectFromPoints(current.start, world);
@@ -693,6 +721,11 @@ export function DesignBoard({
       });
     } else if (current.kind === 'draw') {
       const { item } = current;
+      if (item.shape === 'path') {
+        // A pencil stays in hand for the next stroke; a tap leaves nothing.
+        if (current.points.length > 2) commit((latest) => ({ ...latest, items: [...latest.items, { ...item, ...onPage }] }));
+        return;
+      }
       commit((latest) => ({ ...latest, items: [...latest.items, { ...item, ...onPage }] }));
       setTool('select');
       setSelection(new Set([item.id]));
@@ -728,13 +761,19 @@ export function DesignBoard({
     const item = byId.get(targetId(target, 'data-board-item') ?? '');
     if (!item) return;
     if (item.type !== 'screen') {
-      if (!readOnly && !(item.type === 'shape' && item.shape === 'line')) setEditing({ kind: item.type, id: item.id });
+      if (!readOnly && !(item.type === 'shape' && !hasDesignBoardLabel(item.shape))) setEditing({ kind: item.type, id: item.id });
     } else if (targetId(target, 'data-board-title')) {
       if (!readOnly) setEditing({ kind: 'title', id: item.id });
     } else if (urlFor(item)) {
       if (readOnly) runPage(item);
       else editPage(item);
     }
+  }
+
+  function chooseTool(next: Tool) {
+    // Arrows and freehand lines are for the canvas, so drawing one leaves the page.
+    if (pageEditId && drawingTool(next) && !pageDrawingTool(next)) void pageEditorRef.current?.close();
+    setTool(next);
   }
 
   function runPage(screen: DesignBoardScreen) {
@@ -1103,12 +1142,12 @@ export function DesignBoard({
     const toolKey = TOOL_KEYS[event.code];
     // Inside a page only the drawing tools have something to do.
     if (toolKey && !command && !event.altKey && !readOnly && !interactiveId && (!pageEditId || toolKey === 'select' || drawingTool(toolKey))) {
-      setTool(toolKey);
+      chooseTool(toolKey);
       event.preventDefault();
       return;
     }
     // While a page is open its elements own the edit keys, not the board.
-    if (pageEditId && !drawingTool(tool) && pageEditorRef.current?.press({ key: event.key, code: event.code, command, shift: event.shiftKey })) {
+    if (pageEditId && !pageDrawingTool(tool) && pageEditorRef.current?.press({ key: event.key, code: event.code, command, shift: event.shiftKey })) {
       event.preventDefault();
       return;
     }
@@ -1196,7 +1235,7 @@ export function DesignBoard({
                       type="button"
                       className={styles.menuItem}
                       onClick={() => {
-                        setTool(shape);
+                        chooseTool(shape);
                         setShapeMenuOpen(false);
                       }}
                     >
@@ -1378,9 +1417,8 @@ export function DesignBoard({
                     key={item.id}
                     className={styles.note}
                     data-board-item={item.id}
-                    data-color={item.color}
                     data-selected={selected || undefined}
-                    style={position}
+                    style={{ ...position, ...noteColor(item) }}
                   >
                     {editing?.kind === 'note' && editing.id === item.id ? (
                       <InlineEditor
@@ -1411,9 +1449,9 @@ export function DesignBoard({
                     data-shape={item.shape}
                     data-color={item.color}
                     data-selected={selected || undefined}
-                    style={position}
+                    style={{ ...position, ...shapeColors(item.color) }}
                   >
-                    <ShapeDrawing shape={item.shape} color={item.color} w={item.w} h={item.h} rising={item.rising ?? false} hit />
+                    <ShapeDrawing {...item} rising={item.rising ?? false} hit />
                     {isEditing ? (
                       <InlineEditor
                         multiline
@@ -1475,7 +1513,7 @@ export function DesignBoard({
                         workspaceContext={workspaceContext ?? null}
                         sidebar={sidebar}
                         title={title}
-                        drawing={drawingTool(tool)}
+                        drawing={pageDrawingTool(tool)}
                         onDrawn={() => setTool('select')}
                         onSaved={onRefreshFiles}
                         onClosed={() => setPageEditId((current) => (current === item.id ? null : current))}
@@ -1710,7 +1748,7 @@ export function DesignBoard({
                 {t('sketch.color')}
               </Button>
             ) : null}
-            {selectedItems.length === 1 && selectedItems[0]!.type === 'shape' && selectedItems[0]!.shape !== 'line' ? (
+            {selectedItems.length === 1 && selectedItems[0]!.type === 'shape' && hasDesignBoardLabel(selectedItems[0]!.shape) ? (
               <Button
                 variant="ghost"
                 size="sm"

@@ -16,12 +16,19 @@ describe('picture PDF', () => {
   it('keeps the words of a page readable in any script', async () => {
     const pdf = Buffer.from(await buildPicturePdf([{
       w: 100, h: 50, picture: { width: 1, height: 1, rgb: new Uint8Array([1, 2, 3]) },
-      words: [{ text: 'Їжак', x: 10, y: 10, w: 40, h: 20 }, { text: '👍', x: 60, y: 10, w: 20, h: 20 }],
+      words: [
+        { text: 'Їжак', x: 10, y: 10, w: 40, h: 20 },
+        { text: '👍', x: 60, y: 10, w: 20, h: 20 },
+        { text: 'ї', x: 10, y: 32, w: 9, h: 20 },
+      ],
     }]));
     const parts = streams(pdf);
     const map = parts.find((part) => part.includes('beginbfchar'))!;
     expect(map).toContain('<01> <0407>');
-    expect(map).toContain('<05> <D83DDC4D>');
+    expect(map).toContain('<06> <D83DDC4D>');
+    // A space between words of one line, none before the next line.
+    expect(map).toContain('<05> <0020>');
+    expect(parts.find((part) => part.includes('Tj'))!.match(/<05> Tj/g)).toHaveLength(1);
     expect(parts.find((part) => part.includes('Tj'))).toContain('<01020304> Tj');
     // Every offset in the table points at the object it names.
     const text = pdf.toString('latin1');

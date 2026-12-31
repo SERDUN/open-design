@@ -1,11 +1,11 @@
 import path from 'node:path';
 import {
   DESIGN_BOARD_NOTE_COLORS,
-  DESIGN_BOARD_NOTE_TEXT_SIZE,
   emptyDesignBoard,
   parseDesignBoard,
   serializeDesignBoard,
   designBoardScreenId,
+  isDesignBoardPath,
   type DesignBoardNoteColor,
 } from '@open-design/contracts';
 import { DC_PAGE_RUNTIME } from './dc-page-runtime.js';
@@ -28,23 +28,36 @@ const entries = (value: unknown): [string, Entry][] => (
 );
 const number = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 
-const COLORS: Record<string, DesignBoardNoteColor> = { red: 'pink', teal: 'green' };
 function color(value: unknown, otherwise: DesignBoardNoteColor): DesignBoardNoteColor {
-  const name = typeof value === 'string' ? COLORS[value] ?? value : '';
-  return DESIGN_BOARD_NOTE_COLORS.find((candidate) => candidate === name) ?? otherwise;
+  return DESIGN_BOARD_NOTE_COLORS.find((candidate) => candidate === value) ?? otherwise;
 }
 
-const TEXT_SIZES: Record<string, number> = { s: 14, m: DESIGN_BOARD_NOTE_TEXT_SIZE, l: 28, xl: 40, xxl: 64 };
+const NOTE_TEXT = 14;
+const TEXT_SIZES: Record<string, number> = { s: NOTE_TEXT, m: 24, l: 40, xl: 72, xxl: 96 };
 const textSize = (value: unknown, otherwise: number): number => (
   number(value) ?? (typeof value === 'string' ? TEXT_SIZES[value] ?? otherwise : otherwise)
 );
 /** An average letter's share of the text size; the canvas grows notes, it does not measure them. */
-const LETTER = 0.56;
+const LETTER = 0.6;
 
 function noteHeight(text: string, width: number, size: number): number {
   const perLine = Math.max(1, Math.floor((width - 32) / (size * LETTER)));
   const lines = text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine)), 0);
-  return Math.round(lines * size * 1.45 + 40);
+  return Math.round(lines * size * 1.45 + 36);
+}
+
+/** The length a line has when only its start is known. */
+const LINE_LENGTH = 160;
+
+/** Pen strokes are in canvas pixels; the board keeps paths in thousandths of their box. */
+function penPath(source: string, w: number, h: number): string | null {
+  let index = 0;
+  const path = source.trim().replace(/\s+/g, ' ').replace(/\d+(?:\.\d+)?/g, (value) => {
+    const side = index % 2 === 0 ? w : h;
+    index += 1;
+    return String(Math.round((Number(value) / Math.max(1, side)) * 1000));
+  });
+  return isDesignBoardPath(path) ? path : null;
 }
 
 function boardItem(id: string, note: Entry): Entry | null {
@@ -61,12 +74,29 @@ function boardItem(id: string, note: Entry): Entry | null {
   }
   if (text || note.kind === undefined) {
     const width = w ?? 280;
-    const size = textSize(note.size, DESIGN_BOARD_NOTE_TEXT_SIZE);
+    const size = textSize(note.size, NOTE_TEXT);
     return { ...base, type: 'note', w: width, h: Math.max(h ?? 0, noteHeight(text, width, size)), text, textSize: size, color: color(note.fill, 'yellow') };
   }
+  const ink = color(note.color, 'gray');
+  if (note.kind === 'line' || note.kind === 'arrow') {
+    // Both ends are places on the canvas; without the second the line is level.
+    const [x2, y2] = [number(note.x2) ?? x + LINE_LENGTH, number(note.y2) ?? y];
+    const rising = x2 !== x && (x2 > x) !== (y2 > y) && y2 !== y;
+    const tip = x2 > x || (x2 === x && y2 > y) ? 'end' : 'start';
+    return {
+      ...base, type: 'shape', shape: 'line', text: '', color: ink,
+      x: Math.min(x, x2), y: Math.min(y, y2), w: Math.abs(x2 - x), h: Math.abs(y2 - y),
+      ...(rising ? { rising: true } : {}),
+      ...(note.kind === 'arrow' ? { arrow: tip } : {}),
+    };
+  }
   if (w === undefined || h === undefined) return null;
-  const shape = { rect: 'rectangle', oval: 'ellipse', line: 'line', arrow: 'line' }[String(note.kind)];
-  return shape ? { ...base, type: 'shape', shape, w, h, text: '', color: typeof note.color === 'string' ? color(note.color, 'gray') : 'none' } : null;
+  if (note.kind === 'pen') {
+    const path = penPath(`${note.d ?? ''}${note.d1 ?? ''}`, w, h);
+    return path ? { ...base, type: 'shape', shape: 'path', w, h, text: '', color: ink, path } : null;
+  }
+  const shape = { rect: 'rectangle', oval: 'ellipse' }[String(note.kind)];
+  return shape ? { ...base, type: 'shape', shape, w, h, text: '', color: ink } : null;
 }
 
 const readJson = (body: Buffer): unknown => {

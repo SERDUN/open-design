@@ -196,4 +196,21 @@ describe('design board merge', () => {
       expect(screen(merged, 'c.html').page).toBe(first);
     });
   });
+
+  it('keeps arrows and freehand lines, and refuses anything else in a path', () => {
+    const shape = (id: string, more: object) => ({ type: 'shape', id, x: 0, y: 0, w: 10, h: 10, text: 'no', ...more });
+    const { board, skipped } = parseDesignBoard({
+      ...emptyDesignBoard(),
+      items: [
+        shape('a', { shape: 'line', arrow: 'start' }),
+        shape('b', { shape: 'path', path: 'M 0 0 L 500.5 1000 C 1 2 3 4 5 6' }),
+        shape('c', { shape: 'path', path: 'M 0 0 L 1 1" onload="x' }),
+        shape('d', { shape: 'path' }),
+        shape('e', { shape: 'rectangle', arrow: 'end' }),
+      ],
+    });
+    expect(skipped).toBe(2);
+    expect(board.items).toMatchObject([{ arrow: 'start', text: '' }, { path: 'M 0 0 L 500.5 1000 C 1 2 3 4 5 6', text: '' }, { id: 'e' }]);
+    expect(board.items[2]).not.toHaveProperty('arrow');
+  });
 });
