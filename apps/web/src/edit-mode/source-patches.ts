@@ -737,3 +737,55 @@ function camelToKebab(value: string): string {
 function isSafeAttributeName(value: string): boolean {
   return /^[a-zA-Z_:][a-zA-Z0-9_:.-]*$/.test(value);
 }
+
+/** The id a preview gives an element: its own, or its place in the document. */
+function manualEditIdFor(doc: Document, el: Element): string {
+  const own = el.getAttribute('data-od-id');
+  if (own) return own;
+  const parts: number[] = [];
+  let node: Element | null = el;
+  while (node && node !== doc.body) {
+    const parent: Element | null = node.parentElement;
+    if (!parent) break;
+    parts.unshift(Array.prototype.indexOf.call(parent.children, node));
+    node = parent;
+  }
+  return `path-${parts.join('-')}`;
+}
+
+/** Result of an edit that moves elements around; `id` is the target's id after it. */
+export interface ManualEditStructureResult extends ManualEditPatchResult {
+  id: string;
+}
+
+export function duplicateManualEditElement(source: string, id: string): ManualEditStructureResult {
+  const doc = parseSource(source);
+  const el = doc && findEditableElement(doc, id);
+  if (!doc || !el || el === doc.body) return { ok: false, source, id, error: `Target not found: ${id}` };
+  const copy = el.cloneNode(true) as Element;
+  // Two elements with one id would make every later edit ambiguous.
+  for (const node of [copy, ...Array.from(copy.querySelectorAll('*'))]) {
+    for (const name of ['id', 'data-od-id', 'data-od-comment-id', 'data-screen-label']) node.removeAttribute(name);
+  }
+  el.after(copy);
+  return { ok: true, source: serializeSource(doc, source), id: manualEditIdFor(doc, copy) };
+}
+
+export function moveManualEditElement(
+  source: string,
+  id: string,
+  direction: 'earlier' | 'later',
+): ManualEditStructureResult {
+  const doc = parseSource(source);
+  const el = doc && findEditableElement(doc, id);
+  if (!doc || !el || el === doc.body) return { ok: false, source, id, error: `Target not found: ${id}` };
+  const isContent = (node: Element) => !/^(script|style|link|meta|template|noscript)$/i.test(node.tagName);
+  let sibling = direction === 'earlier' ? el.previousElementSibling : el.nextElementSibling;
+  while (sibling && !isContent(sibling)) {
+    sibling = direction === 'earlier' ? sibling.previousElementSibling : sibling.nextElementSibling;
+  }
+  if (!sibling) return { ok: true, source, id };
+  if (direction === 'earlier') sibling.before(el);
+  else sibling.after(el);
+  return { ok: true, source: serializeSource(doc, source), id: manualEditIdFor(doc, el) };
+}

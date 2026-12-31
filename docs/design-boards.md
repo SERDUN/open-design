@@ -22,3 +22,8 @@ files, so editing a page never changes the board.
 - **At most 12 pages run at once.** On a larger board the rest are shown as pictures.
 - **Tasks for the agent** carry the page as a file attachment, not as a preview
   comment. Comments limit the agent to one element, which would forbid variants.
+- **Editing a page.** A double-click opens the page's elements in place, with
+  layers and the same properties panel as the file preview. An element is saved
+  when another one is selected or the page is closed; each save is one file
+  version and one undo step. If the file changed meanwhile, the stored version
+  wins and the page is reloaded with a notice.

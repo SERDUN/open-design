@@ -33,6 +33,7 @@ import { writeProjectBase64File } from '../../providers/registry';
 import type { ProjectFile } from '../../types';
 import { randomUUID } from '../../utils/uuid';
 import { Icon, type IconName } from '../Icon';
+import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
 import { BoardScreenView } from './BoardScreenView';
 import { exportBoardImage, screenTitle } from './board-export';
 import {
@@ -85,6 +86,8 @@ export interface DesignBoardProps {
 }
 
 const MAX_LIVE_SCREENS = 12;
+/** Keep in step with `.sidebar` in the stylesheet. */
+const EDITOR_WIDTH = 330;
 const VARIANT_COUNT = 3;
 const DRAG_THRESHOLD_PX = 3;
 const NOTE_SIZE = { w: 280, h: 160 };
@@ -249,6 +252,10 @@ export function DesignBoard({
   };
   const [interactiveId, setInteractiveId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  /** The screen whose page elements are being edited. */
+  const [pageEditId, setPageEditId] = useState<string | null>(null);
+  const pageEditorRef = useRef<BoardPageEditorHandle | null>(null);
+  const [sidebar, setSidebar] = useState<HTMLElement | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [request, setRequest] = useState('');
   const [sending, setSending] = useState(false);
@@ -352,10 +359,10 @@ export function DesignBoard({
       captured: new Set(screens.flatMap((screen) => (
         pictures.has(screen.id) && pictures.get(screen.id)!.url === urlFor(screen) ? [screen.id] : []
       ))),
-      pinned: new Set(interactiveId ? [interactiveId] : []),
+      pinned: new Set([interactiveId, pageEditId].filter((id) => id !== null)),
       max: MAX_LIVE_SCREENS,
     });
-  }, [screens, view.x, view.y, view.zoom, size, pictures, urlFor, interactiveId]);
+  }, [screens, view.x, view.y, view.zoom, size, pictures, urlFor, interactiveId, pageEditId]);
 
   // --- pointer ------------------------------------------------------------
   const localPoint = (event: { clientX: number; clientY: number }): Point => {
@@ -375,6 +382,7 @@ export function DesignBoard({
     const world = toWorld(point, viewport);
     const itemId = targetId(event.target, 'data-board-item');
     if (interactiveId) setInteractiveId(null);
+    if (pageEditId && itemId !== pageEditId) void pageEditorRef.current?.close();
 
     if (event.button === 1 || tool === 'pan' || spaceHeld) {
       event.preventDefault();
@@ -503,9 +511,22 @@ export function DesignBoard({
     } else if (targetId(target, 'data-board-title')) {
       if (!readOnly) setEditing({ kind: 'title', id: item.id });
     } else if (urlFor(item)) {
-      setSelection(new Set([item.id]));
-      setInteractiveId(item.id);
+      if (readOnly) runPage(item);
+      else editPage(item);
     }
+  }
+
+  function runPage(screen: DesignBoardScreen) {
+    setSelection(new Set([screen.id]));
+    setInteractiveId(screen.id);
+  }
+
+  function editPage(screen: DesignBoardScreen) {
+    setSelection(new Set([screen.id]));
+    setTool('select');
+    setPageEditId(screen.id);
+    // Elements are small on an overview; bring the page up to a workable size.
+    setViewport(fitViewport(outerRect(screen), { w: size.w - EDITOR_WIDTH, h: size.h }, 56));
   }
 
   // --- actions ------------------------------------------------------------
@@ -544,6 +565,11 @@ export function DesignBoard({
     current && zoomAt(current, { x: size.w / 2, y: size.h / 2 }, current.zoom * factor)
   ));
   const fit = () => stored && setViewport(fitViewport(boardRect(stored), size));
+
+  // A page deleted from the project, or taken off the board, has no editor.
+  useEffect(() => {
+    if (pageEditId && !screens.some((screen) => screen.id === pageEditId && pageByName.has(screen.file))) setPageEditId(null);
+  }, [pageEditId, screens, pageByName]);
 
   const presentScreens = selectedScreens.filter((screen) => pageByName.has(screen.file));
   async function sendTasks(tasks: { prompt: string; file: string }[]) {
@@ -614,9 +640,12 @@ export function DesignBoard({
       arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1],
     };
     const onControl = event.target instanceof HTMLElement && event.target.closest('button');
+    // While a page is open its elements own the edit keys, not the board.
+    if (pageEditId && key !== 'escape' && !(command && ['=', '+', '-', '0'].includes(key))) return;
     if (event.key === ' ' && !onControl) setSpaceHeld(true);
     else if (key === 'escape') {
       if (interactiveId) setInteractiveId(null);
+      else if (pageEditId) void pageEditorRef.current?.close();
       else if (addMenuOpen) setAddMenuOpen(false);
       else {
         setGesture(null);
@@ -737,6 +766,7 @@ export function DesignBoard({
         )}
       </div>
 
+      <div className={styles.workspace}>
       <div
         ref={surfaceRef}
         className={styles.surface}
@@ -802,7 +832,7 @@ export function DesignBoard({
             .map(({ item, index }) => {
               const selected = selection.has(item.id);
               const position = { left: item.x, top: item.y, width: item.w, height: item.h, zIndex: index + 1 };
-              const handles = selected && selection.size === 1 && !readOnly && interactiveId !== item.id ? (
+              const handles = selected && selection.size === 1 && !readOnly && interactiveId !== item.id && pageEditId !== item.id ? (
                 <>
                   <span className={styles.resizeX} data-board-resize="x" />
                   <span className={styles.resizeY} data-board-resize="y" />
@@ -848,7 +878,7 @@ export function DesignBoard({
                   data-board-item={item.id}
                   data-file={item.file}
                   data-selected={selected || undefined}
-                  data-interactive={interactiveId === item.id || undefined}
+                  data-interactive={interactiveId === item.id || pageEditId === item.id || undefined}
                   style={position}
                 >
                   <div
@@ -863,7 +893,21 @@ export function DesignBoard({
                       <div className={styles.browserBar}><i /><i /><i /><span>{item.file}</span></div>
                     ) : null}
                   </div>
-                  <BoardScreenView
+                  {pageEditId === item.id && pageByName.has(item.file) ? (
+                    <div className={styles.page} style={{ borderRadius: inset.radius }}>
+                      <BoardPageEditor
+                        key={item.file}
+                        ref={pageEditorRef}
+                        projectId={projectId}
+                        file={pageByName.get(item.file)!}
+                        workspaceContext={workspaceContext ?? null}
+                        sidebar={sidebar}
+                        title={title}
+                        onSaved={onRefreshFiles}
+                        onClosed={() => setPageEditId((current) => (current === item.id ? null : current))}
+                      />
+                    </div>
+                  ) : <BoardScreenView
                     screen={item}
                     url={url}
                     live={live.has(item.id)}
@@ -873,7 +917,7 @@ export function DesignBoard({
                     missingLabel={t('board.missingPage')}
                     title={title}
                     onPicture={onPicture}
-                  />
+                  />}
                   <div
                     className={styles.label}
                     data-board-title="true"
@@ -984,6 +1028,8 @@ export function DesignBoard({
         })() : null}
         {board.items.length === 0 ? <p className={styles.empty}>{t('board.empty')}</p> : null}
       </div>
+      {pageEditId ? <div ref={setSidebar} className={styles.sidebar} /> : null}
+      </div>
 
       {interactiveId || notice || state.skipped > 0 ? (
         <div className={styles.notice} role="status">
@@ -991,7 +1037,7 @@ export function DesignBoard({
         </div>
       ) : null}
 
-      {!readOnly && selection.size > 0 && !gesture && !interactiveId ? (
+      {!readOnly && selection.size > 0 && !gesture && !interactiveId && !pageEditId ? (
         <div className={styles.panel} data-testid="board-selection-panel">
           <div className={styles.panelRow}>
             {selectedScreens.length > 0 ? (
@@ -1008,7 +1054,11 @@ export function DesignBoard({
               </select>
             ) : null}
             {presentScreens.length === 1 && selection.size === 1 ? (
-              <Button variant="ghost" size="sm" onClick={() => onOpenFile(presentScreens[0]!.file)}>{t('board.openPage')}</Button>
+              <>
+                <Button variant="ghost" size="sm" onClick={() => editPage(presentScreens[0]!)}>{t('board.editPage')}</Button>
+                <Button variant="ghost" size="sm" onClick={() => runPage(presentScreens[0]!)}>{t('board.usePage')}</Button>
+                <Button variant="ghost" size="sm" onClick={() => onOpenFile(presentScreens[0]!.file)}>{t('board.openPage')}</Button>
+              </>
             ) : null}
             {selectedItems.length === 1 && selectedItems[0]!.type === 'note' ? (
               <Button

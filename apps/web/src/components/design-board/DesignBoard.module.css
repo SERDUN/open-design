@@ -116,9 +116,145 @@
   background: var(--bg-fill-secondary);
 }
 
+.workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.sidebar {
+  flex: none;
+  width: 330px;
+  min-height: 0;
+  border-inline-start: 1px solid var(--border-soft);
+  background: var(--bg);
+}
+
+.editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.editorHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 13px;
+}
+
+.editorHead strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layers {
+  flex: 0 1 32%;
+  min-height: 90px;
+  overflow: auto;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.layer {
+  display: block;
+  width: 100%;
+  height: 26px;
+  min-height: 0;
+  padding-block: 0;
+  padding-inline-end: 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer:hover:not(:disabled) {
+  background: var(--bg-fill-tertiary);
+}
+
+.layer[aria-selected='true'] {
+  background: var(--blue-bg);
+  color: var(--text-strong);
+}
+
+.layer:disabled {
+  color: var(--text-faint);
+}
+
+.elementActions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.contrastGood,
+.contrastPoor {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: 11px;
+}
+
+.contrastPoor {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+/* The shared properties panel, docked: the sidebar is its frame. */
+.properties {
+  display: flex;
+  flex: 1 1 60%;
+  min-height: 0;
+}
+
+.properties > aside {
+  flex: 1;
+  min-width: 0;
+}
+
+.properties > aside > section {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Long labels in some languages do not fit next to the history buttons. */
+.properties :global(.manual-edit-footer-actions) {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.unsaved {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--blue);
+}
+
 .surface {
   position: relative;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   outline: none;
