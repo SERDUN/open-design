@@ -3939,6 +3939,15 @@ export interface Dict {
   'board.fit': string;
   'board.group': string;
   'board.groupName': string;
+  'board.newPage': string;
+  'board.alignCenter': string;
+  'board.alignTop': string;
+  'board.alignMiddle': string;
+  'board.alignBottom': string;
+  'board.distributeHorizontally': string;
+  'board.distributeVertically': string;
+  'board.bringToFront': string;
+  'board.sendToBack': string;
   'board.editPage': string;
   'board.usePage': string;
   'board.layers': string;

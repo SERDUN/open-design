@@ -30,3 +30,8 @@ files, so editing a page never changes the board.
 - **Comments** are the project's ordinary preview comments, so the ones made on
   the board and in the file preview are the same list. Sent to the agent, a
   comment is limited to its element, unlike a task about a whole page.
+- **Arranging.** A moved item settles on the edges and centres of its
+  neighbours; Ctrl or Cmd places it freely, and a Ctrl/Cmd+click picks one
+  member of a group. Duplicating a page copies its file.
+  Shortcuts: Ctrl/Cmd+D duplicate, Ctrl/Cmd+G group, `[` and `]` send to back
+  and bring to front, arrows move by 10, with Shift by 50.

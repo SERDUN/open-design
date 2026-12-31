@@ -368,7 +368,7 @@ function overlaps(
 }
 
 /** First position at or right of `start`, on the same row, that covers nothing. */
-function freeSpotInRow(
+export function freeDesignBoardSpot(
   items: readonly DesignBoardItem[],
   start: { x: number; y: number; w: number; h: number },
 ): { x: number; y: number } {
@@ -402,12 +402,12 @@ export function addDesignBoardScreen(
   let spot = { x: 0, y: 0 };
   if (source) {
     // Variants line up under the page they came from.
-    spot = freeSpotInRow(board.items, { x: source.x, y: source.y + source.h + ROW_GAP, w, h });
+    spot = freeDesignBoardSpot(board.items, { x: source.x, y: source.y + source.h + ROW_GAP, w, h });
   } else if (board.items.length > 0) {
     const lastRowY = Math.max(...(screens.length > 0 ? screens : board.items).map((item) => item.y));
     const lastRow = screens.filter((item) => item.y === lastRowY);
     spot = lastRow.length > 0 && lastRow.length < SCREENS_PER_ROW
-      ? freeSpotInRow(board.items, { x: Math.min(...lastRow.map((item) => item.x)), y: lastRowY, w, h })
+      ? freeDesignBoardSpot(board.items, { x: Math.min(...lastRow.map((item) => item.x)), y: lastRowY, w, h })
       : {
           x: Math.min(...board.items.map((item) => item.x)),
           y: Math.max(...board.items.map((item) => item.y + item.h)) + ROW_GAP,
