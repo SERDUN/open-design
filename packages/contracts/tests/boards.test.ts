@@ -119,4 +119,21 @@ describe('design board merge', () => {
     expect(screen(undone, 'a.html').x).toBe(screen(two, 'a.html').x);
     expect(screen(undone, 'b.html').x).toBe(200);
   });
+
+  it('reads shapes, keeps thin ones and drops what a line cannot have', () => {
+    const { board, skipped } = parseDesignBoard({
+      ...emptyDesignBoard(),
+      items: [
+        { type: 'shape', id: 'line', x: 0, y: 0, w: 200, h: 0, shape: 'line', text: 'no', rising: true, color: 'neon' },
+        { type: 'shape', id: 'box', x: 0, y: 0, w: 20, h: 10, shape: 'rectangle', text: 'Start', rising: true },
+        { type: 'shape', id: 'odd', x: 0, y: 0, w: 20, h: 10, shape: 'star' },
+      ],
+    });
+    expect(skipped).toBe(1);
+    expect(board.items).toMatchObject([
+      { id: 'line', h: 1, text: '', color: 'none', rising: true },
+      { id: 'box', w: 20, h: 10, text: 'Start', textSize: 32 },
+    ]);
+    expect(board.items[1]).not.toHaveProperty('rising');
+  });
 });

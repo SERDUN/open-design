@@ -6,28 +6,37 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@open-design/components';
-import type { WorkspaceCollabContext } from '@open-design/contracts';
+import type { DesignBoardShapeKind, WorkspaceCollabContext } from '@open-design/contracts';
 import {
   applyManualEditPatch,
-  duplicateManualEditElement,
+  duplicateManualEditElements,
+  groupManualEditElements,
+  insertManualEditElement,
   isManualEditFullHtmlDocument,
   moveManualEditElement,
   readManualEditAttributes,
   readManualEditFields,
   readManualEditOuterHtml,
   readManualEditStyles,
+  removeManualEditElements,
+  styleManualEditElements,
+  ungroupManualEditElements,
 } from '../../edit-mode/source-patches';
 import {
   MANUAL_EDIT_STYLE_PROPS,
   type ManualEditBridgeMessage,
+  type ManualEditDropPointMessage,
+  type ManualEditKeyMessage,
   type ManualEditPatch,
   type ManualEditStyles,
   type ManualEditTarget,
 } from '../../edit-mode/types';
 import { useT } from '../../i18n';
+import type { Dict } from '../../i18n/types';
 import {
   fetchProjectFileText,
   fetchProjectPreviewBaseHref,
@@ -36,15 +45,24 @@ import {
 } from '../../providers/registry';
 import { buildSrcdoc } from '../../runtime/srcdoc';
 import type { ProjectFile } from '../../types';
+import { randomUUID } from '../../utils/uuid';
+import { Icon } from '../Icon';
 import { ManualEditPanel, emptyManualEditDraft, type ManualEditDraft } from '../ManualEditPanel';
+import { ShapeDrawing } from './BoardShapeView';
+import { drawnBox, type DrawnBox, type Point } from './board-geometry';
 import { BOARD_SCREEN_SANDBOX } from './board-screen-url';
+import { shapeElement } from './page-shapes';
 import { readPageLayers, textContrast } from './page-layers';
 import styles from './DesignBoard.module.css';
 
 export interface BoardPageEditorHandle {
   /** Save whatever is still open, then report `onClosed`. */
   close: () => Promise<void>;
+  /** Handle a shortcut; false when it means nothing here. */
+  press: (key: PageShortcut) => boolean;
 }
+
+export type PageShortcut = Pick<ManualEditKeyMessage, 'key' | 'code' | 'command' | 'shift'>;
 
 export interface BoardPageEditorProps {
   projectId: string;
@@ -53,6 +71,9 @@ export interface BoardPageEditorProps {
   /** Where the layers and properties render, outside the scaled canvas. */
   sidebar: HTMLElement | null;
   title: string;
+  /** The drawing tool in hand, if any: the next drag adds this to the page. */
+  drawing: DesignBoardShapeKind | null;
+  onDrawn: () => void;
   onSaved: () => Promise<unknown> | unknown;
   onClosed: () => void;
 }
@@ -63,6 +84,25 @@ interface EditResult { ok: boolean; source: string; error?: string }
 /** Long enough for the page to answer one message, short enough not to be felt. */
 const PAGE_REPLY_MS = 120;
 const HISTORY_LIMIT = 50;
+/** A page that answers nothing by then is not going to. */
+const PAGE_ANSWER_MS = 2_000;
+
+const EDIT_MODE = { type: 'od-edit-mode', enabled: true, canvasTools: true };
+const SHAPE_LABELS: Record<DesignBoardShapeKind, keyof Dict> = {
+  rectangle: 'sketch.toolRect',
+  ellipse: 'board.ellipse',
+  line: 'board.line',
+  text: 'sketch.toolText',
+};
+
+/** Where a pointer is on the page, whatever the board's zoom. */
+function pagePoint(event: PointerEvent<HTMLDivElement>): Point {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  return {
+    x: ((event.clientX - bounds.left) / bounds.width) * event.currentTarget.offsetWidth,
+    y: ((event.clientY - bounds.top) / bounds.height) * event.currentTarget.offsetHeight,
+  };
+}
 
 const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
@@ -122,7 +162,7 @@ function contentPatch(target: ManualEditTarget, draft: ManualEditDraft, saved: M
  * saved source, because element ids are positions in the document.
  */
 export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditorProps>(function BoardPageEditor(
-  { projectId, file, workspaceContext, sidebar, title, onSaved, onClosed },
+  { projectId, file, workspaceContext, sidebar, title, drawing, onDrawn, onSaved, onClosed },
   ref,
 ) {
   const t = useT();
@@ -145,7 +185,14 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
   const baseHrefRef = useRef<string | undefined>(undefined);
   const scrollRef = useRef<ScrollPosition | null>(null);
-  const selectAfterLoadRef = useRef<string | null>(null);
+  const selectAfterLoadRef = useRef<readonly string[]>([]);
+  const typeAfterLoadRef = useRef(false);
+  /** The page had the keyboard before it was replaced. */
+  const focusAfterLoadRef = useRef(false);
+  /** Every chosen element, first to last. `selected` is the only one, or the first. */
+  const [chosen, setChosenState] = useState<readonly string[]>([]);
+  const chosenRef = useRef<readonly string[]>([]);
+  const [stroke, setStroke] = useState<{ start: Point; end: Point; even: boolean } | null>(null);
   const versionRef = useRef(0);
   const closingRef = useRef<Promise<void> | null>(null);
   const contextRef = useRef(workspaceContext);
@@ -164,7 +211,9 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
     workspaceContext: contextRef.current,
   }), [projectId, file.name]);
 
-  const select = useCallback((target: ManualEditTarget | null) => {
+  const select = useCallback((target: ManualEditTarget | null, all: readonly string[] = target ? [target.id] : []) => {
+    chosenRef.current = all;
+    setChosenState(all);
     selectedRef.current = target;
     setSelectedState(target);
     const next = target ? draftFor(target, sourceRef.current ?? '') : emptyManualEditDraft(sourceRef.current ?? '');
@@ -174,9 +223,10 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
   }, [setDraft]);
 
   /** Load the page again from `sourceRef`, keeping scroll and, if it still exists, the selection. */
-  const reload = useCallback((selectId: string | null) => {
+  const reload = useCallback((selectIds: readonly string[]) => {
     if (sourceRef.current === null) return;
-    selectAfterLoadRef.current = selectId;
+    selectAfterLoadRef.current = selectIds;
+    focusAfterLoadRef.current ||= document.activeElement === frameRef.current;
     pendingStylesRef.current = null;
     select(null);
     setTargets(new Map());
@@ -196,7 +246,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
     pastRef.current = [];
     futureRef.current = [];
     syncHistory();
-    reload(null);
+    reload([]);
   }, [reload]);
 
   useEffect(() => {
@@ -210,7 +260,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
         }
         sourceRef.current = source;
         baseHrefRef.current = base?.href;
-        reload(null);
+        reload([]);
       });
     return () => { cancelled = true; };
     // `t` only words an error; a language switch must not reload the page.
@@ -301,29 +351,109 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
     }, target?.label ?? t('board.editPage'));
     if (!saved) {
       // The page on screen is ahead of what was stored; show the truth.
-      reload(target?.id ?? null);
+      reload(chosenRef.current);
       return false;
     }
     savedDraftRef.current = draftRef.current;
     setDirty(false);
-    if (patch && patch.kind !== 'set-text') reload(target.id);
+    if (patch && patch.kind !== 'set-text') reload([target.id]);
     else if (patch?.kind === 'set-text') post({ type: 'od-edit-preview-text', id: patch.id, value: patch.value });
     return true;
   }, [edit, post, reload, t]);
 
+  /** Change the structure around the chosen elements, then load the page again. */
   const restructure = useCallback(async (
-    change: (source: string, id: string) => EditResult & { id?: string },
+    change: (source: string, ids: readonly string[]) => EditResult & { ids: string[] },
     label: string,
   ) => {
-    const target = selectedRef.current;
-    if (!target || !await saveSelected()) return;
-    let nextId: string | null = null;
+    if (chosenRef.current.length === 0 || !await saveSelected()) return;
+    let next: string[] = [];
     if (await edit((source) => {
-      const result = change(source, target.id);
-      nextId = result.id ?? null;
+      const result = change(source, chosenRef.current);
+      next = result.ids;
       return result;
-    }, label)) reload(nextId);
+    }, label)) reload(next);
   }, [edit, reload, saveSelected]);
+  const restructureOne = (change: (source: string, id: string) => EditResult & { id: string }, label: string) => (
+    restructure((source, ids) => {
+      const { id, ...result } = change(source, ids[0]!);
+      return { ...result, ids: [id] };
+    }, label)
+  );
+
+  /** Post a question to the page and wait for the message that answers it. */
+  const ask = useCallback(<T extends ManualEditBridgeMessage>(
+    question: Record<string, unknown>,
+    answers: (message: ManualEditBridgeMessage) => message is T,
+  ) => new Promise<T | null>((resolve) => {
+    const finish = (answer: T | null) => {
+      clearTimeout(timer);
+      window.removeEventListener('message', listen);
+      resolve(answer);
+    };
+    const listen = (event: MessageEvent) => {
+      if (event.source !== frameRef.current?.contentWindow) return;
+      const message = event.data as ManualEditBridgeMessage | null;
+      if (message && answers(message)) finish(message);
+    };
+    const timer = setTimeout(() => finish(null), PAGE_ANSWER_MS);
+    window.addEventListener('message', listen);
+    post(question);
+  }), [post]);
+
+  const flip = async (axis: 'horizontal' | 'vertical') => {
+    // The page mirrors them and answers with the styles that did it.
+    if (await saveSelected()) post({ type: 'od-edit-flip', ids: chosenRef.current, axis });
+  };
+  const groupName = () => `group-${randomUUID().slice(0, 8)}`;
+
+  /** Add what was drawn, in page pixels, where the page says it belongs. */
+  const insertDrawn = useCallback(async (kind: DesignBoardShapeKind, box: DrawnBox) => {
+    if (!await saveSelected()) return;
+    const id = `drop-${Date.now()}`;
+    const place = await ask(
+      { type: 'od-edit-drop-point', id, rect: { x: box.x, y: box.y, width: box.w, height: box.h } },
+      (message): message is ManualEditDropPointMessage => message.type === 'od-edit-drop-point:result' && message.id === id,
+    );
+    if (!place) {
+      setError(t('board.saveFailed'));
+      return;
+    }
+    const element = shapeElement(kind, {
+      ...box,
+      x: Math.round((box.x - place.x) / place.scaleX),
+      y: Math.round((box.y - place.y) / place.scaleY),
+      w: Math.round(box.w / place.scaleX),
+      h: Math.round(box.h / place.scaleY),
+    }, t(SHAPE_LABELS[kind]));
+    let next: string[] = [];
+    if (await edit((source) => {
+      const result = insertManualEditElement(source, place.parentId, element);
+      next = result.ids;
+      return result;
+    }, element.label)) {
+      typeAfterLoadRef.current = kind === 'text';
+      reload(next);
+    }
+  }, [ask, edit, reload, saveSelected, t]);
+
+  const pick = (target: ManualEditTarget, extend: boolean, group: readonly string[] = [target.id]) => {
+    void saveSelected().then((saved) => {
+      if (!saved) return;
+      setError(null);
+      const before = chosenRef.current;
+      const all = !extend ? group
+        : before.includes(target.id) ? before.filter((id) => id !== target.id) : [...before, target.id];
+      if (selectAfterLoadRef.current.length > 0) {
+        // Saving the last element reloads the page; choose these once it is back.
+        selectAfterLoadRef.current = all;
+        return;
+      }
+      const first = all[0] === target.id ? target : targets.get(all[0] ?? '') ?? null;
+      select(first, first ? all : []);
+      post({ type: 'od-edit-selected-target', id: first?.id ?? null, also: all.slice(1) });
+    });
+  };
 
   const travel = useCallback((from: typeof pastRef, to: typeof pastRef, label: string) => enqueue(async () => {
     const next = from.current.at(-1);
@@ -332,7 +462,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
     from.current = from.current.slice(0, -1);
     to.current = [...to.current, base];
     syncHistory();
-    reload(selectedRef.current?.id ?? null);
+    reload(chosenRef.current);
   }), [enqueue, reload, write]);
 
   useEffect(() => {
@@ -351,18 +481,25 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
         case 'od-edit-targets': {
           const next = new Map(message.targets.map((target) => [target.id, target]));
           setTargets(next);
-          const wanted = selectAfterLoadRef.current;
-          selectAfterLoadRef.current = null;
-          const target = wanted ? next.get(wanted) : undefined;
-          if (target) {
-            select(target);
-            post({ type: 'od-edit-selected-target', id: target.id });
+          const wanted = selectAfterLoadRef.current.filter((id) => next.has(id));
+          if (wanted.length === 0) return;
+          selectAfterLoadRef.current = [];
+          select(next.get(wanted[0]!)!, wanted);
+          post({ type: 'od-edit-selected-target', id: wanted[0], also: wanted.slice(1) });
+          if (typeAfterLoadRef.current) {
+            typeAfterLoadRef.current = false;
+            frameRef.current?.focus();
+            post({ type: 'od-edit-start-text', id: wanted[0] });
           }
           return;
         }
         case 'od-edit-select': {
           const target = message.target;
-          if (selectedRef.current?.id === target.id) return;
+          if (message.extend || message.group) {
+            pick(target, message.extend === true, message.group);
+            return;
+          }
+          if (chosenRef.current.length === 1 && chosenRef.current[0] === target.id) return;
           void saveSelected().then((saved) => { if (saved) select(target); });
           return;
         }
@@ -373,7 +510,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
           const { id, value } = message;
           void edit((source) => applyManualEditPatch(source, { id, kind: 'set-text', value }), t('board.editPage'))
             .then((saved) => {
-              if (!saved) reload(id);
+              if (!saved) reload([id]);
               else if (selectedRef.current?.id === id) {
                 savedDraftRef.current = { ...savedDraftRef.current, text: value };
                 setDraft({ ...draftRef.current, text: value });
@@ -381,6 +518,18 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
             });
           return;
         }
+        case 'od-edit-many-styles': {
+          const { changes } = message;
+          void edit((source) => styleManualEditElements(source, changes), t('board.editPage'))
+            .then((saved) => { if (!saved) reload(chosenRef.current); });
+          return;
+        }
+        case 'od-edit-key':
+          press(message);
+          return;
+        case 'od-edit-resize-commit':
+          changeStyles(message.id, message.styles, false);
+          return;
         case 'od-edit-drag-commit':
           changeStyles(message.id, {
             transform: message.transform,
@@ -425,13 +574,42 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
     })();
     return closingRef.current;
   }, [onClosed, post, saveSelected]);
-  useImperativeHandle(ref, () => ({ close }), [close]);
+
+  const undo = () => { void saveSelected().then(() => travel(pastRef, futureRef, t('manualEdit.undo'))); };
+  const redo = () => { void travel(futureRef, pastRef, t('manualEdit.redo')); };
+  const duplicate = () => restructure((source, ids) => duplicateManualEditElements(source, ids, groupName()), t('board.duplicate'));
+  const group = () => restructure((source, ids) => groupManualEditElements(source, ids, groupName()), t('board.group'));
+  const ungroup = () => restructure(ungroupManualEditElements, t('board.ungroup'));
+  const remove = () => restructure(removeManualEditElements, t('common.delete'));
+  const press = ({ key, code, command, shift }: PageShortcut): boolean => {
+    if (command && code === 'KeyZ') shift ? redo() : undo();
+    else if (command && code === 'KeyY') redo();
+    else if (key === 'Escape') {
+      if (chosenRef.current.length === 0) void close();
+      else {
+        void saveSelected().then((saved) => {
+          if (!saved) return;
+          select(null);
+          post({ type: 'od-edit-selected-target', id: null });
+        });
+      }
+    } else if (chosenRef.current.length === 0) return false;
+    else if (command && code === 'KeyD') void duplicate();
+    else if (command && code === 'KeyG') void (shift ? ungroup() : chosenRef.current.length > 1 && group());
+    else if (!command && (key === 'Delete' || key === 'Backspace')) void remove();
+    else return false;
+    return true;
+  };
+  useImperativeHandle(ref, () => ({ close, press }));
 
   // Leaving the tab unmounts without `close`; styles are still ours to save.
   const saveRef = useRef(saveSelected);
   saveRef.current = saveSelected;
   useEffect(() => () => { void saveRef.current(); }, []);
 
+  /** The group all chosen elements share, if they do. */
+  const chosenGroups = new Set(chosen.map((id) => targets.get(id)?.attributes['data-od-group']));
+  const chosenGroup = chosenGroups.size === 1 ? [...chosenGroups][0] : undefined;
   const layers = useMemo(() => (page ? readPageLayers(page.html) : []), [page]);
   const liveSelected = selected ? { ...(targets.get(selected.id) ?? selected), ...selected } : null;
   const contrast = useMemo(() => {
@@ -463,11 +641,48 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
           className={styles.pageInteractive}
           data-testid="board-page-editor"
           onLoad={() => {
-            post({ type: 'od-edit-mode', enabled: true });
+            post(EDIT_MODE);
+            if (focusAfterLoadRef.current) frameRef.current?.focus();
+            focusAfterLoadRef.current = false;
             if (scrollRef.current) post({ type: 'od:preview-scroll-restore', ...scrollRef.current });
           }}
         />
       ) : <div className={styles.placeholder}>{error ?? t('common.loading')}</div>}
+      {page && drawing ? (
+        <div
+          className={styles.drawLayer}
+          data-testid="board-page-draw"
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            if (event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            const start = pagePoint(event);
+            setStroke({ start, end: start, even: false });
+          }}
+          onPointerMove={(event) => {
+            event.stopPropagation();
+            if (stroke) setStroke({ ...stroke, end: pagePoint(event), even: event.shiftKey });
+          }}
+          onPointerUp={(event) => {
+            event.stopPropagation();
+            if (!stroke) return;
+            setStroke(null);
+            onDrawn();
+            void insertDrawn(drawing, drawnBox(drawing, stroke.start, stroke.end, stroke.even));
+          }}
+          onPointerCancel={() => setStroke(null)}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          {stroke ? (() => {
+            const box = drawnBox(drawing, stroke.start, stroke.end, stroke.even);
+            return (
+              <div className={styles.drawnPreview} style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+                <ShapeDrawing shape={drawing} color="gray" w={box.w} h={box.h} rising={box.rising} />
+              </div>
+            );
+          })() : null}
+        </div>
+      ) : null}
       {sidebar ? createPortal(
         // React sends portal events up through the canvas, which would take
         // every press here for the start of a drag.
@@ -483,23 +698,19 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
             <strong dir="auto">{title}</strong>
             <Button size="sm" variant="primary" onClick={() => void close()}>{t('board.done')}</Button>
           </div>
-          <div className={styles.layers} role="listbox" aria-label={t('board.layers')}>
+          <div className={styles.layers} role="listbox" aria-multiselectable aria-label={t('board.layers')}>
             {layers.map((layer) => (
               <button
                 key={layer.id}
                 type="button"
                 role="option"
-                aria-selected={selected?.id === layer.id}
+                aria-selected={chosen.includes(layer.id)}
                 className={styles.layer}
                 style={{ paddingInlineStart: 10 + Math.min(layer.depth, 12) * 12 }}
                 disabled={!targets.has(layer.id)}
-                onClick={() => {
-                  void saveSelected().then((saved) => {
-                    const target = targets.get(layer.id);
-                    if (!saved || !target) return;
-                    select(target);
-                    post({ type: 'od-edit-selected-target', id: target.id });
-                  });
+                onClick={(event) => {
+                  const target = targets.get(layer.id);
+                  if (target) pick(target, event.shiftKey || event.metaKey || event.ctrlKey);
                 }}
               >
                 <span dir="auto">{layer.label}</span>
@@ -508,17 +719,38 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
           </div>
           {selected ? (
             <div className={styles.elementActions}>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void restructure(duplicateManualEditElement, t('board.duplicate'))}>{t('board.duplicate')}</Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void restructure((source, id) => moveManualEditElement(source, id, 'earlier'), t('board.moveEarlier'))}>{t('board.moveEarlier')}</Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void restructure((source, id) => moveManualEditElement(source, id, 'later'), t('board.moveLater'))}>{t('board.moveLater')}</Button>
-              {contrast ? (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void duplicate()}>{t('board.duplicate')}</Button>
+              {chosen.length === 1 ? (
+                <>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void restructureOne((source, id) => moveManualEditElement(source, id, 'earlier'), t('board.moveEarlier'))}>{t('board.moveEarlier')}</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void restructureOne((source, id) => moveManualEditElement(source, id, 'later'), t('board.moveLater'))}>{t('board.moveLater')}</Button>
+                </>
+              ) : chosenGroup ? (
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void ungroup()}>{t('board.ungroup')}</Button>
+              ) : (
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void group()}>{t('board.group')}</Button>
+              )}
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void flip('horizontal')}>{t('board.flipHorizontally')}</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void flip('vertical')}>{t('board.flipVertically')}</Button>
+              {chosen.length > 1 ? (
+                <>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove()}>{t('common.delete')}</Button>
+                  <Button size="icon" variant="ghost" aria-label={t('manualEdit.undo')} title={t('manualEdit.undo')} disabled={busy || !history.undo} onClick={undo}><Icon name="undo" size={16} /></Button>
+                  <Button size="icon" variant="ghost" aria-label={t('manualEdit.redo')} title={t('manualEdit.redo')} disabled={busy || !history.redo} onClick={redo}><Icon name="redo" size={16} /></Button>
+                </>
+              ) : null}
+              {contrast && chosen.length === 1 ? (
                 <span className={contrast.good ? styles.contrastGood : styles.contrastPoor} data-testid="board-contrast">
                   {t(contrast.good ? 'board.contrastGood' : 'board.contrastPoor', { ratio: contrast.ratio.toFixed(1) })}
                 </span>
               ) : null}
             </div>
           ) : null}
-          <div className={styles.properties}>
+          {chosen.length > 1 ? (
+            <p className={styles.chosenHint} role="status">{t('board.chosen', { n: chosen.length })}{error ? ` ${error}` : ''}</p>
+          ) : null}
+          {/* One panel edits one element; several have only the actions above. */}
+          <div className={styles.properties} hidden={chosen.length > 1}>
             <ManualEditPanel
               targets={[...targets.values()]}
               selectedTarget={selected}
@@ -538,16 +770,16 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
               onStyleChange={(id, next) => changeStyles(id, next)}
               onApplyPatch={(patch, label) => {
                 void edit((source) => applyManualEditPatch(source, patch), label).then((saved) => {
-                  if (saved) reload(patch.kind === 'remove-element' ? null : selectedRef.current?.id ?? null);
+                  if (saved) reload(patch.kind === 'remove-element' ? [] : chosenRef.current);
                 });
               }}
               onError={(message) => setError(message || null)}
               onClearSelection={() => select(null)}
-              onCancelDraft={() => reload(selectedRef.current?.id ?? null)}
+              onCancelDraft={() => reload(chosenRef.current)}
               onSaveDraft={() => { void saveSelected(); }}
-              onResetDraft={() => reload(selectedRef.current?.id ?? null)}
-              onUndo={() => { void saveSelected().then(() => travel(pastRef, futureRef, t('manualEdit.undo'))); }}
-              onRedo={() => { void travel(futureRef, pastRef, t('manualEdit.redo')); }}
+              onResetDraft={() => reload(chosenRef.current)}
+              onUndo={undo}
+              onRedo={redo}
               onPickImage={async (image) => {
                 const { uploaded } = await uploadProjectFiles(projectId, [image], undefined, contextRef.current);
                 const path = uploaded[0]?.path;

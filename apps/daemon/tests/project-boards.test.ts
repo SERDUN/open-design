@@ -129,6 +129,9 @@ describe('project boards', () => {
       expect(board.items.find((item) => item.type === 'note')).toMatchObject({ text: 'Check the empty state' });
       expect(board.items.find((item) => item.type === 'screen' && item.file === 'a.html')).toMatchObject({ x: -40, frame: 'phone' });
       expect(board.connectors).toMatchObject([{ label: 'Next' }]);
+      expect(await cli(['shape', id, 'main', 'text'], { prompt: 'Checkout', x: '7' })).toBe(0);
+      expect(await cli(['shape', id, 'main', 'star'])).toBe(2);
+      expect((await read(id)).board.items.at(-1)).toMatchObject({ type: 'shape', shape: 'text', text: 'Checkout', x: 7 });
       expect(await cli(['remove', id, 'main', 'a.html'])).toBe(0);
       expect((await read(id)).board).toMatchObject({ hiddenFiles: ['a.html'], connectors: [] });
       expect(await cli(['remove', id, 'main', 'a.html'])).toBe(2);

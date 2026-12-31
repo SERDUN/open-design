@@ -4,8 +4,8 @@ import type { ProjectFile } from './files.js';
  * Design boards.
  *
  * A board is a `*.board.json` file inside a project. It stores LAYOUT only:
- * which project pages are on the canvas, where they sit, and the notes, groups
- * and arrows around them. The screens themselves stay ordinary project HTML
+ * which project pages are on the canvas, where they sit, and the notes, shapes,
+ * groups and arrows around them. The screens themselves stay ordinary project HTML
  * files, so an agent edits a screen by editing its file and never has to touch
  * the board.
  *
@@ -21,6 +21,13 @@ export type DesignBoardFrame = (typeof DESIGN_BOARD_FRAMES)[number];
 export const DESIGN_BOARD_NOTE_COLORS = ['yellow', 'green', 'blue', 'pink'] as const;
 export type DesignBoardNoteColor = (typeof DESIGN_BOARD_NOTE_COLORS)[number];
 
+export const DESIGN_BOARD_SHAPES = ['rectangle', 'ellipse', 'line', 'text'] as const;
+export type DesignBoardShapeKind = (typeof DESIGN_BOARD_SHAPES)[number];
+
+/** `none` is an outline without a fill, and plain ink for lines and text. */
+export const DESIGN_BOARD_SHAPE_COLORS = ['none', 'gray', ...DESIGN_BOARD_NOTE_COLORS] as const;
+export type DesignBoardShapeColor = (typeof DESIGN_BOARD_SHAPE_COLORS)[number];
+
 /** Content size (without device chrome) a frame preset gives a screen. */
 export const DESIGN_BOARD_FRAME_SIZES: Record<DesignBoardFrame, { w: number; h: number }> = {
   none: { w: 1280, h: 800 },
@@ -32,6 +39,10 @@ export const DESIGN_BOARD_FRAME_SIZES: Record<DesignBoardFrame, { w: number; h: 
 
 export const DESIGN_BOARD_MIN_SIZE = 80;
 export const DESIGN_BOARD_MAX_SIZE = 10_000;
+/** Drawings may be thinner than a page or a note: a level line has no height. */
+export const DESIGN_BOARD_MIN_SHAPE_SIZE = 1;
+export const DESIGN_BOARD_TEXT_SIZE = 32;
+const TEXT_SIZE_RANGE = [8, 400] as const;
 const MAX_COORDINATE = 1_000_000;
 const SCREEN_GAP = 120;
 /** Vertical room kept for a screen's title and device chrome. */
@@ -61,7 +72,19 @@ export interface DesignBoardNote extends DesignBoardItemBase {
   color: DesignBoardNoteColor;
 }
 
-export type DesignBoardItem = DesignBoardScreen | DesignBoardNote;
+/** Drawn on the canvas around the pages; never part of a page. */
+export interface DesignBoardShape extends DesignBoardItemBase {
+  type: 'shape';
+  shape: DesignBoardShapeKind;
+  color: DesignBoardShapeColor;
+  /** A label inside the shape, or the text itself. Lines have none. */
+  text: string;
+  textSize: number;
+  /** A line runs from the top left corner of its box, or with this from the bottom left. */
+  rising?: true;
+}
+
+export type DesignBoardItem = DesignBoardScreen | DesignBoardNote | DesignBoardShape;
 
 export interface DesignBoardGroup {
   id: string;
@@ -168,6 +191,10 @@ export function isDesignBoardScreen(item: DesignBoardItem): item is DesignBoardS
   return item.type === 'screen';
 }
 
+export function designBoardMinSize(type: unknown): number {
+  return type === 'shape' ? DESIGN_BOARD_MIN_SHAPE_SIZE : DESIGN_BOARD_MIN_SIZE;
+}
+
 function readItem(value: unknown): DesignBoardItem | null {
   if (!isRecord(value)) return null;
   const id = nonEmptyString(value.id);
@@ -177,12 +204,13 @@ function readItem(value: unknown): DesignBoardItem | null {
   const h = finite(value.h);
   if (!id || x === null || y === null || w === null || h === null) return null;
   const groupId = nonEmptyString(value.groupId);
+  const minSize = designBoardMinSize(value.type);
   const base = {
     id,
     x: clamp(x, -MAX_COORDINATE, MAX_COORDINATE),
     y: clamp(y, -MAX_COORDINATE, MAX_COORDINATE),
-    w: clamp(w, DESIGN_BOARD_MIN_SIZE, DESIGN_BOARD_MAX_SIZE),
-    h: clamp(h, DESIGN_BOARD_MIN_SIZE, DESIGN_BOARD_MAX_SIZE),
+    w: clamp(w, minSize, DESIGN_BOARD_MAX_SIZE),
+    h: clamp(h, minSize, DESIGN_BOARD_MAX_SIZE),
     ...(groupId ? { groupId } : {}),
   };
   if (value.type === 'screen') {
@@ -195,6 +223,13 @@ function readItem(value: unknown): DesignBoardItem | null {
   if (value.type === 'note') {
     const color = DESIGN_BOARD_NOTE_COLORS.find((candidate) => candidate === value.color) ?? 'yellow';
     return { type: 'note', ...base, text: typeof value.text === 'string' ? value.text : '', color };
+  }
+  const shape = DESIGN_BOARD_SHAPES.find((candidate) => candidate === value.shape);
+  if (value.type === 'shape' && shape) {
+    const color = DESIGN_BOARD_SHAPE_COLORS.find((candidate) => candidate === value.color) ?? 'none';
+    const text = typeof value.text === 'string' && shape !== 'line' ? value.text : '';
+    const textSize = clamp(finite(value.textSize) ?? DESIGN_BOARD_TEXT_SIZE, ...TEXT_SIZE_RANGE);
+    return { type: 'shape', ...base, shape, color, text, textSize, ...(shape === 'line' && value.rising === true ? { rising: true } : {}) };
   }
   return null;
 }

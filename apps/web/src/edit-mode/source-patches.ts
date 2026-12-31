@@ -1,4 +1,4 @@
-import { emptyManualEditStyles, MANUAL_EDIT_STYLE_PROPS, type ManualEditFields, type ManualEditPatch, type ManualEditStyles } from './types';
+import { emptyManualEditStyles, MANUAL_EDIT_STYLE_PROPS, type ManualEditFields, type ManualEditPatch, type ManualEditStyleChange, type ManualEditStyles } from './types';
 
 const MANUAL_EDIT_RUNTIME_OVERRIDES_ID = 'od-manual-edit-runtime-overrides';
 const MANUAL_EDIT_RUNTIME_APPLY_ID = 'od-manual-edit-runtime-apply';
@@ -654,7 +654,7 @@ function findSoleMeaningfulTextNode(el: Element): Text | null {
   return ambiguous ? null : found;
 }
 
-function setInlineStyles(el: HTMLElement, styles: Partial<ManualEditStyles>): void {
+function setInlineStyles(el: HTMLElement, styles: Readonly<Record<string, string | undefined>>): void {
   for (const [name, value] of Object.entries(styles)) {
     const cssName = camelToKebab(name);
     if (typeof value !== 'string' || value.trim() === '') el.style.removeProperty(cssName);
@@ -758,17 +758,14 @@ export interface ManualEditStructureResult extends ManualEditPatchResult {
   id: string;
 }
 
-export function duplicateManualEditElement(source: string, id: string): ManualEditStructureResult {
-  const doc = parseSource(source);
-  const el = doc && findEditableElement(doc, id);
-  if (!doc || !el || el === doc.body) return { ok: false, source, id, error: `Target not found: ${id}` };
+/** A copy without the marks that must stay unique, or that tie it to a group. */
+function cloneForCopy(el: Element): Element {
   const copy = el.cloneNode(true) as Element;
   // Two elements with one id would make every later edit ambiguous.
   for (const node of [copy, ...Array.from(copy.querySelectorAll('*'))]) {
-    for (const name of ['id', 'data-od-id', 'data-od-comment-id', 'data-screen-label']) node.removeAttribute(name);
+    for (const name of ['id', 'data-od-id', 'data-od-comment-id', 'data-screen-label', 'data-od-group']) node.removeAttribute(name);
   }
-  el.after(copy);
-  return { ok: true, source: serializeSource(doc, source), id: manualEditIdFor(doc, copy) };
+  return copy;
 }
 
 export function moveManualEditElement(
@@ -788,4 +785,118 @@ export function moveManualEditElement(
   if (direction === 'earlier') sibling.before(el);
   else sibling.after(el);
   return { ok: true, source: serializeSource(doc, source), id: manualEditIdFor(doc, el) };
+}
+
+export interface ManualEditElementsResult extends ManualEditPatchResult {
+  /** Ids of the elements to select afterwards. */
+  ids: string[];
+}
+
+/** Change several elements in one step. All ids are resolved before anything moves. */
+function changeElements(
+  source: string,
+  ids: readonly string[],
+  change: (elements: HTMLElement[], doc: Document) => Element[] | { error: string },
+): ManualEditElementsResult {
+  const doc = parseSource(source);
+  const found = doc ? ids.map((id) => findEditableElement(doc, id)) : [];
+  const missing = ids.find((_, index) => !found[index] || found[index] === doc?.body);
+  if (!doc || missing !== undefined || found.length === 0) {
+    return { ok: false, source, ids: [...ids], error: `Target not found: ${missing ?? ''}` };
+  }
+  // An element inside another chosen one already goes where that one goes.
+  const elements = [...new Set(found as HTMLElement[])]
+    .filter((el) => !found.some((other) => other !== el && other!.contains(el)))
+    .sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
+  const next = change(elements, doc);
+  if (!Array.isArray(next)) return { ok: false, source, ids: [...ids], error: next.error };
+  return { ok: true, source: serializeSource(doc, source), ids: next.map((el) => manualEditIdFor(doc, el)) };
+}
+
+export function removeManualEditElements(source: string, ids: readonly string[]): ManualEditElementsResult {
+  return changeElements(source, ids, (elements, doc) => {
+    for (const el of elements) {
+      if (el.parentElement === doc.body && isLastRenderableBodyChild(doc, el)) {
+        return { error: 'Cannot remove the last rendered element in the document.' };
+      }
+      el.remove();
+    }
+    return [];
+  });
+}
+
+export interface ManualEditNewElement {
+  tag: 'div' | 'p';
+  label: string;
+  text?: string;
+  styles: Record<string, string>;
+}
+
+/** Add an element as the last content of `parentId`, or of the page. */
+export function insertManualEditElement(
+  source: string,
+  parentId: string | null,
+  element: ManualEditNewElement,
+): ManualEditElementsResult {
+  const doc = parseSource(source);
+  const parent = doc && (parentId ? findEditableElement(doc, parentId) : doc.body);
+  if (!doc || !parent) return { ok: false, source, ids: [], error: `Target not found: ${parentId}` };
+  const el = doc.createElement(element.tag);
+  el.setAttribute('data-od-drawn', '');
+  el.setAttribute('data-od-label', element.label);
+  if (element.text) el.textContent = element.text;
+  for (const [name, value] of Object.entries(element.styles)) el.style.setProperty(name, value);
+  const last = Array.from(parent.children).filter((child) => !isNonRenderableBodyChild(child)).at(-1);
+  if (last) last.after(el);
+  else parent.append(el);
+  return { ok: true, source: serializeSource(doc, source), ids: [manualEditIdFor(doc, el)] };
+}
+
+/**
+ * A group is a name its elements share. Wrapping them instead would break page
+ * styles that count on who is whose child, so nothing moves in the document.
+ */
+const GROUP_ATTR = 'data-od-group';
+
+export function groupManualEditElements(source: string, ids: readonly string[], group: string): ManualEditElementsResult {
+  return changeElements(source, ids, (elements) => {
+    for (const el of elements) el.setAttribute(GROUP_ATTR, group);
+    return elements;
+  });
+}
+
+export function ungroupManualEditElements(source: string, ids: readonly string[]): ManualEditElementsResult {
+  return changeElements(source, ids, (elements) => {
+    for (const el of elements) el.removeAttribute(GROUP_ATTR);
+    return elements;
+  });
+}
+
+/** Copy elements next to themselves. Copies of a whole group are a group of their own. */
+export function duplicateManualEditElements(source: string, ids: readonly string[], newGroup: string): ManualEditElementsResult {
+  return changeElements(source, ids, (elements) => {
+    const group = elements[0]!.getAttribute(GROUP_ATTR);
+    const together = elements.length > 1 && group !== null && elements.every((el) => el.getAttribute(GROUP_ATTR) === group);
+    return elements.map((el) => {
+      const copy = cloneForCopy(el);
+      if (together) copy.setAttribute(GROUP_ATTR, newGroup);
+      el.after(copy);
+      return copy;
+    });
+  });
+}
+
+/** Write the styles of several elements in one step: they were dragged or flipped together. */
+export function styleManualEditElements(
+  source: string,
+  changes: readonly ManualEditStyleChange[],
+): ManualEditPatchResult {
+  const doc = parseSource(source);
+  if (!doc) return { ok: false, source, error: 'Could not parse source.' };
+  for (const { id, styles } of changes) {
+    const el = findEditableElement(doc, id);
+    if (!el) return { ok: false, source, error: `Target not found: ${id}` };
+    setInlineStyles(el as HTMLElement, styles);
+  }
+  return { ok: true, source: serializeSource(doc, source) };
 }

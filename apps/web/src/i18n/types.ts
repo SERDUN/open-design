@@ -3939,6 +3939,12 @@ export interface Dict {
   'board.fit': string;
   'board.group': string;
   'board.groupName': string;
+  'board.shapes': string;
+  'board.ellipse': string;
+  'board.line': string;
+  'board.flipHorizontally': string;
+  'board.flipVertically': string;
+  'board.chosen': string;
   'board.export': string;
   'board.exportSelectionImage': string;
   'board.exportSelectionPdf': string;

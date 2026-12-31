@@ -507,6 +507,9 @@ export function buildManualEditBridge(enabled: boolean): string {
   var guidesMemoryClearedAt = 0;
   var guidesEnabled = true;
   var selectedTargetId = null;
+  var alsoSelectedIds = [];
+  // The board edits with more than clicks: several elements, resizing, drawing.
+  var canvasTools = false;
   // Free drag-to-reposition state. pointerdown records a pending drag; once the
   // pointer moves past DRAG_THRESHOLD it becomes an active drag that writes an
   // inline translate() the same way the inspector writes any style, so the
@@ -529,6 +532,74 @@ export function buildManualEditBridge(enabled: boolean): string {
       base.prefix = raw.trim();
     }
     return base;
+  }
+  function linearPart(computed, transform){
+    var parts = [];
+    if (computed.rotate && computed.rotate !== 'none') parts.push('rotate(' + computed.rotate + ')');
+    if (computed.scale && computed.scale !== 'none') parts.push('scale(' + computed.scale.split(' ').join(',') + ')');
+    if (transform && transform !== 'none') parts.push(transform);
+    var matrix = new DOMMatrix(parts.join(' '));
+    matrix.e = 0;
+    matrix.f = 0;
+    return matrix;
+  }
+  function aroundMatrix(el){
+    var matrix = new DOMMatrix();
+    for (var node = el.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      var computed = window.getComputedStyle(node);
+      matrix = linearPart(computed, computed.transform).multiply(matrix);
+    }
+    return matrix;
+  }
+  // Mirrors elements as one picture: each turns over and trades sides with the
+  // others. The page itself says where that puts them, so turned, moved and
+  // oddly anchored elements all end up exactly mirrored.
+  function flipElements(ids, vertical){
+    var parts = ids.map(findById).filter(Boolean).map(function(el){ return { el: el, before: el.getBoundingClientRect() }; });
+    if (!parts.length) return;
+    var low = Math.min.apply(null, parts.map(function(part){ return vertical ? part.before.top : part.before.left; }));
+    var high = Math.max.apply(null, parts.map(function(part){ return vertical ? part.before.bottom : part.before.right; }));
+    var changes = parts.map(function(part){
+      var el = part.el;
+      var style = el.style;
+      var styles = {};
+      if (window.getComputedStyle(el).display === 'inline') style.display = styles.display = 'inline-block';
+      var scale = window.getComputedStyle(el).scale;
+      var factors = scale && scale !== 'none' ? scale.split(' ').map(Number) : [1];
+      var x = vertical ? factors[0] : -factors[0];
+      var y = factors.length > 1 ? factors[1] : factors[0];
+      if (vertical) y = -y;
+      styles.scale = x === 1 && y === 1 ? '' : x + ' ' + y;
+      var turn = window.getComputedStyle(el).rotate;
+      if (/^-?[\\d.]+deg$/.test(turn)) styles.rotate = -parseFloat(turn) + 'deg';
+      Object.keys(styles).forEach(function(name){ style[name] = styles[name]; });
+      var after = el.getBoundingClientRect();
+      var dx = vertical ? part.before.left - after.left : low + high - part.before.right - after.left;
+      var dy = vertical ? low + high - part.before.bottom - after.top : part.before.top - after.top;
+      try {
+        var own = aroundMatrix(el).inverse().transformPoint(new DOMPoint(dx, dy));
+        if (isFinite(own.x) && isFinite(own.y)) { dx = own.x; dy = own.y; }
+      } catch (e) {}
+      var moved = window.getComputedStyle(el).translate;
+      var offset = moved && moved !== 'none' ? moved.split(' ').map(parseFloat) : [0, 0];
+      var next = [offset[0] + dx, (offset[1] || 0) + dy].map(function(value){ return Math.round(value * 10) / 10; });
+      styles.translate = Math.abs(next[0]) < 0.5 && Math.abs(next[1]) < 0.5 ? '' : next[0] + 'px ' + next[1] + 'px';
+      style.translate = styles.translate;
+      return { id: stableId(el), styles: styles };
+    });
+    renderSelectedChromeForCurrent();
+    window.parent.postMessage({ type: 'od-edit-many-styles', changes: changes }, '*');
+  }
+  // Pointer distance on screen -> distance in the coordinates of the translate
+  // we write, which sit inside whatever flips and turns the element.
+  function toOwnDelta(el, prefix, dx, dy){
+    try {
+      var matrix = aroundMatrix(el).multiply(linearPart(window.getComputedStyle(el), prefix));
+      if (matrix.isIdentity) return { x: dx, y: dy };
+      var own = matrix.inverse().transformPoint(new DOMPoint(dx, dy));
+      if (isFinite(own.x) && isFinite(own.y)) return { x: own.x, y: own.y };
+    } catch (e) {}
+    return { x: dx, y: dy };
   }
   function composeTransform(prefix, tx, ty){
     var t = 'translate(' + Math.round(tx) + 'px, ' + Math.round(ty) + 'px)';
@@ -603,6 +674,13 @@ export function buildManualEditBridge(enabled: boolean): string {
     var layer = ensureGuidesLayer();
     layer.replaceChildren();
     renderSelectedChrome(layer, targetFrom(selectedEl, false));
+    renderAlsoSelected(layer);
+  }
+  function renderAlsoSelected(layer){
+    alsoSelectedIds.forEach(function(id){
+      var el = findById(id);
+      if (el) renderBox(layer, targetFrom(el, false), 'selected');
+    });
   }
   function rectCenter(rect){
     return {
@@ -710,6 +788,7 @@ export function buildManualEditBridge(enabled: boolean): string {
     renderReferenceGuides(layer, hoverTarget.rect);
     if (selectedEl) {
       renderSelectedChrome(layer, targetFrom(selectedEl, false));
+      renderAlsoSelected(layer);
     }
     renderBox(layer, hoverTarget, 'hover');
     if (selectedEl) {
@@ -746,10 +825,31 @@ export function buildManualEditBridge(enabled: boolean): string {
   function setSelectedTarget(id){
     clearSelectedTarget();
     selectedTargetId = id || null;
+    alsoSelectedIds = [];
     if (!id) return;
     var el = findById(id);
     if (el) el.setAttribute('data-od-edit-selected', 'true');
     renderSelectedChromeForCurrent();
+  }
+  // The elements a press on this one is about: its group, unless a double click
+  // or an earlier choice went for one element inside it.
+  function groupFor(el, event){
+    if (!canvasTools || (event && event.detail > 1)) return null;
+    var member = el.closest('[data-od-group]');
+    if (!member) return null;
+    var name = member.getAttribute('data-od-group');
+    var members = Array.prototype.filter.call(document.querySelectorAll('[data-od-group]'), function(node){
+      return node.getAttribute('data-od-group') === name && isSourceMappable(node);
+    });
+    if (members.length < 2) return null;
+    var chosen = !alsoSelectedIds.length && selectedTargetId ? findById(selectedTargetId) : null;
+    return chosen && members.some(function(node){ return node.contains(chosen); }) ? null : members;
+  }
+  // What a drag that starts here moves.
+  function dragSetFor(el){
+    var chosen = alsoSelectedIds.length ? [selectedTargetId].concat(alsoSelectedIds).map(findById).filter(Boolean) : [];
+    if (chosen.some(function(node){ return node.contains(el); })) return chosen;
+    return groupFor(el) || [el];
   }
   function closestTarget(event){
     annotateBrandKitRuntimeTargets();
@@ -860,6 +960,34 @@ export function buildManualEditBridge(enabled: boolean): string {
     el.addEventListener('keydown', onKey);
     postTextSession(el, true);
   }
+  // Where an absolutely positioned element drawn over this rectangle belongs: the
+  // nearest positioned section that holds all of it (a slide, a card), or the
+  // page, with that container's own origin and scale.
+  function dropPoint(rect){
+    var parent = null;
+    var node = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    for (; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      if (!/^(DIV|SECTION|MAIN|ARTICLE|HEADER|FOOTER|ASIDE|NAV)$/.test(node.tagName) || !isSourceMappable(node)) continue;
+      if (node.hasAttribute('data-od-drawn') || window.getComputedStyle(node).position === 'static') continue;
+      var box = node.getBoundingClientRect();
+      if (box.left <= rect.x && box.top <= rect.y && box.right >= rect.x + rect.width && box.bottom >= rect.y + rect.height) {
+        parent = node;
+        break;
+      }
+    }
+    var probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;left:0;top:0;width:100px;height:100px;margin:0;padding:0;border:0;visibility:hidden';
+    (parent || document.body).appendChild(probe);
+    var origin = probe.getBoundingClientRect();
+    probe.remove();
+    return {
+      parentId: parent ? stableId(parent) : null,
+      x: origin.x,
+      y: origin.y,
+      scaleX: origin.width / 100 || 1,
+      scaleY: origin.height / 100 || 1
+    };
+  }
   function camelToKebab(name){ return String(name).replace(/[A-Z]/g, function(m){ return '-' + m.toLowerCase(); }); }
   function cssEscapeId(value){ if (typeof CSS !== 'undefined' && CSS.escape) return CSS.escape(value); return String(value).replace(/"/g, '\\\\"'); }
   function findById(id){
@@ -907,6 +1035,7 @@ export function buildManualEditBridge(enabled: boolean): string {
     if (!ev.data) return;
     if (ev.data.type === 'od-edit-mode') {
       enabled = !!ev.data.enabled;
+      canvasTools = !!ev.data.canvasTools;
       document.documentElement.toggleAttribute('data-od-edit-mode', enabled);
       if (!enabled) {
         // Leaving edit mode commits the pending inline edit rather than
@@ -927,6 +1056,7 @@ export function buildManualEditBridge(enabled: boolean): string {
     }
     if (ev.data.type === 'od-edit-selected-target') {
       setSelectedTarget(ev.data.id || null);
+      alsoSelectedIds = Array.isArray(ev.data.also) ? ev.data.also : [];
       if (!ev.data.id) clearGuidesLayer();
       else {
         renderSelectedChromeForCurrent();
@@ -1004,6 +1134,21 @@ export function buildManualEditBridge(enabled: boolean): string {
       }
       return;
     }
+    if (ev.data.type === 'od-edit-drop-point') {
+      window.parent.postMessage(Object.assign({ type: 'od-edit-drop-point:result', id: ev.data.id }, dropPoint(ev.data.rect || {})), '*');
+      return;
+    }
+    if (ev.data.type === 'od-edit-flip') {
+      flipElements(Array.isArray(ev.data.ids) ? ev.data.ids : [], ev.data.axis === 'vertical');
+      return;
+    }
+    if (ev.data.type === 'od-edit-start-text') {
+      var stEl = findById(ev.data.id || '');
+      if (!stEl) return;
+      makeEditable(stEl, { clientX: -1, clientY: -1 });
+      try { window.getSelection().selectAllChildren(stEl); } catch (e) {}
+      return;
+    }
     if (ev.data.type === 'od-edit-text-finish') {
       finishActiveTextEdit(ev.data.commit !== false);
       return;
@@ -1013,23 +1158,54 @@ export function buildManualEditBridge(enabled: boolean): string {
   // pointermove/pointerup. We don't preventDefault here so a plain press that
   // never moves still behaves as a normal click (select / enter text-edit).
   document.addEventListener('pointerdown', function(ev){
-    if (!enabled || activeTextEdit) return;
-    if (ev.button !== undefined && ev.button !== 0) return;
+    if (!enabled || (ev.button !== undefined && ev.button !== 0)) return;
+    var edge = resizeEdgeAt(ev);
+    if (activeTextEdit) {
+      if (!edge) return;
+      finishActiveTextEdit(true);
+    }
     if (ev.target && ev.target.closest && ev.target.closest('[data-od-editing="true"]')) return;
-    var el = closestTarget(ev);
+    var el = edge ? findById(selectedTargetId) : closestTarget(ev);
     if (!el) { dragPending = null; return; }
-    var base = readTranslateBase(el);
+    var set = edge ? [el] : dragSetFor(el);
     dragPending = {
       el: el,
       id: stableId(el),
       startX: ev.clientX,
       startY: ev.clientY,
-      prefix: base.prefix,
-      baseTx: base.tx,
-      baseTy: base.ty,
-      started: false
+      parts: set.map(function(node){
+        var base = readTranslateBase(node);
+        return { el: node, prefix: base.prefix, tx: base.tx, ty: base.ty };
+      }),
+      started: false,
+      edge: edge,
+      width: el.offsetWidth,
+      height: el.offsetHeight
     };
   }, true);
+  // The handles on the right and bottom of the selected element change its size.
+  function resizeEdgeAt(ev){
+    var selectedEl = canvasTools && !alsoSelectedIds.length && selectedTargetId ? findById(selectedTargetId) : null;
+    if (!selectedEl || !selectedEl.offsetWidth) return '';
+    var rect = selectedEl.getBoundingClientRect();
+    var near = function(x, y){ return Math.abs(ev.clientX - x) <= 7 && Math.abs(ev.clientY - y) <= 7; };
+    if (near(rect.right, rect.bottom)) return 'xy';
+    if (near(rect.right, rect.top + rect.height / 2)) return 'x';
+    if (near(rect.left + rect.width / 2, rect.bottom)) return 'y';
+    return '';
+  }
+  function resizeStyles(drag, dx, dy){
+    var own = toOwnDelta(drag.el, drag.parts[0].prefix, dx, dy);
+    var computed = window.getComputedStyle(drag.el);
+    var inner = function(a, b, c, d){
+      return computed.boxSizing === 'border-box' ? 0 : [a, b, c, d].reduce(function(sum, key){ return sum + (parseFloat(computed[key]) || 0); }, 0);
+    };
+    var styles = {};
+    if (drag.edge !== 'y') styles.width = Math.max(4, Math.round(drag.width + own.x) - inner('paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth')) + 'px';
+    if (drag.edge !== 'x') styles.height = Math.max(4, Math.round(drag.height + own.y) - inner('paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth')) + 'px';
+    if (computed.display === 'inline') styles.display = 'inline-block';
+    return styles;
+  }
   document.addEventListener('pointerup', function(ev){
     if (!dragPending) return;
     var drag = dragPending;
@@ -1038,9 +1214,21 @@ export function buildManualEditBridge(enabled: boolean): string {
     justDragged = true;
     ev.preventDefault();
     ev.stopPropagation();
+    if (drag.edge) {
+      window.parent.postMessage({ type: 'od-edit-resize-commit', id: drag.id, styles: drag.styles }, '*');
+      return;
+    }
+    if (drag.parts.length > 1) {
+      window.parent.postMessage({ type: 'od-edit-many-styles', changes: drag.parts.map(function(part){
+        var styles = { transform: part.el.style.transform || '' };
+        if (part.bumped) styles.display = 'inline-block';
+        return { id: stableId(part.el), styles: styles };
+      }) }, '*');
+      return;
+    }
     var transform = drag.el.style.transform || '';
     var msg = { type: 'od-edit-drag-commit', id: drag.id, transform: transform };
-    if (drag.bumpedDisplay) msg.display = 'inline-block';
+    if (drag.parts[0].bumped) msg.display = 'inline-block';
     window.parent.postMessage(msg, '*');
   }, true);
   document.addEventListener('click', function(ev){
@@ -1064,6 +1252,16 @@ export function buildManualEditBridge(enabled: boolean): string {
     if (activeTextEdit && activeTextEdit.el !== el) finishActiveTextEdit(true);
     var kind = inferKind(el);
     var selectedTarget = targetFrom(el, true);
+    var group = groupFor(el, ev);
+    if (group && !ev.shiftKey) {
+      if (activeTextEdit) finishActiveTextEdit(true);
+      window.parent.postMessage({ type: 'od-edit-select', target: selectedTarget, group: group.map(stableId) }, '*');
+      return;
+    }
+    if (canvasTools && ev.shiftKey) {
+      window.parent.postMessage({ type: 'od-edit-select', target: selectedTarget, extend: true }, '*');
+      return;
+    }
     setSelectedTarget(selectedTarget.id);
     renderSelectedChromeForCurrent();
     window.parent.postMessage({ type: 'od-edit-select', target: selectedTarget }, '*');
@@ -1167,22 +1365,38 @@ export function buildManualEditBridge(enabled: boolean): string {
         // transform() has no effect on non-replaced inline elements (plain
         // <span>/<a>), so bump those to inline-block once so the drag is
         // visible; the change is persisted with the transform on commit.
-        try {
-          var disp = window.getComputedStyle(dragPending.el).display;
-          if (disp === 'inline') {
-            dragPending.el.style.display = 'inline-block';
-            dragPending.bumpedDisplay = true;
-          }
-        } catch (e) {}
+        dragPending.parts.forEach(function(part){
+          try {
+            if (!dragPending.edge && window.getComputedStyle(part.el).display === 'inline') {
+              part.el.style.display = 'inline-block';
+              part.bumped = true;
+            }
+          } catch (e) {}
+        });
         // Grabbing an unselected element selects it first, so the panel + the
         // selection chrome follow the element being moved.
-        if (selectedTargetId !== dragPending.id) {
+        if (dragPending.parts.length > 1) {
+          if (!alsoSelectedIds.length) {
+            var ids = dragPending.parts.map(function(part){ return stableId(part.el); });
+            setSelectedTarget(ids[0]);
+            alsoSelectedIds = ids.slice(1);
+            window.parent.postMessage({ type: 'od-edit-select', target: targetFrom(dragPending.parts[0].el, true), group: ids }, '*');
+          }
+        } else if (selectedTargetId !== dragPending.id) {
           setSelectedTarget(dragPending.id);
           window.parent.postMessage({ type: 'od-edit-select', target: targetFrom(dragPending.el, true) }, '*');
         }
       }
       if (dragPending.started) {
-        dragPending.el.style.transform = composeTransform(dragPending.prefix, dragPending.baseTx + dx, dragPending.baseTy + dy);
+        if (dragPending.edge) {
+          dragPending.styles = resizeStyles(dragPending, dx, dy);
+          Object.assign(dragPending.el.style, dragPending.styles);
+        } else {
+          dragPending.parts.forEach(function(part){
+            var own = toOwnDelta(part.el, part.prefix, dx, dy);
+            part.el.style.transform = composeTransform(part.prefix, part.tx + own.x, part.ty + own.y);
+          });
+        }
         // Live guides for the element being moved: its four edge lines + the
         // selection box/handles, redrawn at the new position each frame.
         if (guidesEnabled) {
@@ -1190,13 +1404,19 @@ export function buildManualEditBridge(enabled: boolean): string {
           dragLayer.replaceChildren();
           var dragTarget = targetFrom(dragPending.el, false);
           renderReferenceGuides(dragLayer, dragTarget.rect);
-          renderSelectedChrome(dragLayer, dragTarget);
+          if (dragPending.parts.length > 1) dragPending.parts.forEach(function(part){ renderBox(dragLayer, targetFrom(part.el, false), 'selected'); });
+          else renderSelectedChrome(dragLayer, dragTarget);
         } else {
           renderSelectedChromeForCurrent();
         }
         ev.preventDefault();
       }
       return;
+    }
+    if (canvasTools) {
+      var hoverEdge = resizeEdgeAt(ev);
+      if (hoverEdge) document.documentElement.setAttribute('data-od-resize-edge', hoverEdge);
+      else document.documentElement.removeAttribute('data-od-resize-edge');
     }
     var hoveredEl = closestTarget(ev);
     if (activeTextEdit) {
@@ -1218,6 +1438,17 @@ export function buildManualEditBridge(enabled: boolean): string {
     postHoverTarget(hoveredEl);
   }, true);
   window.addEventListener('resize', postTargets);
+  // Shortcuts of the board's page editor, while no text is being typed. On the
+  // element rather than the window for the reason given at the hotkey below.
+  document.documentElement.addEventListener('keydown', function(ev){
+    if (!enabled || !canvasTools || activeTextEdit) return;
+    var command = ev.metaKey || ev.ctrlKey;
+    var known = command ? /^Key[ZYDG]$/.test(ev.code) : /^(Delete|Backspace|Escape)$/.test(ev.key);
+    if (!known) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    window.parent.postMessage({ type: 'od-edit-key', key: ev.key, code: ev.code, command: command, shift: ev.shiftKey }, '*');
+  }, true);
   var hoverGuidesScrollScheduled = false;
   var scheduleGuideFrame = window.requestAnimationFrame
     ? window.requestAnimationFrame.bind(window)
@@ -1297,6 +1528,9 @@ export function buildManualEditBridge(enabled: boolean): string {
 export function buildManualEditBridgeStyle(): string {
   return `<style data-od-edit-bridge-style>
 html[data-od-edit-mode] body * { cursor: pointer !important; }
+html[data-od-resize-edge='x'] body, html[data-od-resize-edge='x'] body * { cursor: ew-resize !important; }
+html[data-od-resize-edge='y'] body, html[data-od-resize-edge='y'] body * { cursor: ns-resize !important; }
+html[data-od-resize-edge='xy'] body, html[data-od-resize-edge='xy'] body * { cursor: nwse-resize !important; }
 html[data-od-edit-mode] [data-od-edit-selected] {
   outline: none !important;
 }

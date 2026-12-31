@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addNewDesignBoardScreens, emptyDesignBoard, type DesignBoardScreen } from '@open-design/contracts';
 import {
+  drawnBox,
   alignItems,
   chooseLiveScreens,
   connectorLine,
@@ -86,5 +87,19 @@ describe('board geometry', () => {
     const first = three.items[0]!.id;
     expect(reorderItems(three, new Set([first]), 'front').items.at(-1)!.id).toBe(first);
     expect(reorderItems(three, new Set([three.items[2]!.id]), 'back').items[0]!.id).toBe(three.items[2]!.id);
+  });
+});
+
+describe('drawing', () => {
+  it('turns any drag into a box, and a click into a default size', () => {
+    expect(drawnBox('rectangle', { x: 50, y: 50 }, { x: 10, y: 90 }, false)).toMatchObject({ x: 10, y: 50, w: 40, h: 40 });
+    expect(drawnBox('ellipse', { x: 5, y: 5 }, { x: 6, y: 5 }, false)).toMatchObject({ w: 160, h: 160 });
+    expect(drawnBox('rectangle', { x: 0, y: 0 }, { x: 30, y: -10 }, true)).toMatchObject({ x: 0, y: -30, w: 30, h: 30 });
+  });
+
+  it('remembers which way a line goes', () => {
+    expect(drawnBox('line', { x: 0, y: 50 }, { x: 80, y: 0 }, false).rising).toBe(true);
+    expect(drawnBox('line', { x: 80, y: 50 }, { x: 0, y: 0 }, false).rising).toBe(false);
+    expect(drawnBox('line', { x: 0, y: 0 }, { x: 100, y: 8 }, true)).toMatchObject({ h: 0, rising: false });
   });
 });

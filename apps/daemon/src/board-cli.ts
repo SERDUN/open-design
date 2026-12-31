@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import {
   DESIGN_BOARD_FILE_SUFFIX,
   DESIGN_BOARD_FRAMES,
+  DESIGN_BOARD_SHAPES,
+  DESIGN_BOARD_SHAPE_COLORS,
+  DESIGN_BOARD_TEXT_SIZE,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
   emptyDesignBoard,
@@ -27,6 +30,9 @@ export const BOARD_USAGE = `Usage:
   od board remove  <projectId> <board> <page.html>
   od board connect <projectId> <board> <from.html> <to.html> [--label <text>]
   od board note    <projectId> <board> (--prompt <text> | --prompt-file <path|->) [--x <n> --y <n>]
+  od board shape   <projectId> <board> <rectangle|ellipse|line|text>
+                     [--x <n> --y <n>] [--width <n> --height <n>] [--color <none|gray|yellow|green|blue|pink>]
+                     [--prompt <text> | --prompt-file <path|->] [--text-size <n>]
   od board write   <projectId> <board> [--expected-revision <revision>] < board.json
 
 <board> may omit the ${DESIGN_BOARD_FILE_SUFFIX} suffix.
@@ -40,7 +46,7 @@ Common options:
 
 export const BOARD_STRING_FLAGS = new Set([
   'daemon-url', 'workspace', 'workspace-member', 'x', 'y', 'width', 'height', 'frame', 'title',
-  'label', 'prompt', 'prompt-file', 'expected-revision',
+  'label', 'prompt', 'prompt-file', 'expected-revision', 'color', 'text-size',
 ]);
 export const BOARD_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'empty']);
 
@@ -74,6 +80,12 @@ function numberFlag(flags: BoardCliInput['flags'], name: string): number | undef
 
 function defined<T extends Record<string, unknown>>(value: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as never;
+}
+
+function promptText(flags: BoardCliInput['flags']): string {
+  const file = flags['prompt-file'];
+  if (typeof file === 'string') return readFileSync(file === '-' ? 0 : file, 'utf8').trim();
+  return typeof flags.prompt === 'string' ? flags.prompt : '';
 }
 
 function screenId(board: DesignBoardDocument, file: string): string {
@@ -210,11 +222,8 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
         return 0;
       }
       case 'note': {
-        const promptFile = flags['prompt-file'];
-        const text = typeof promptFile === 'string'
-          ? readFileSync(promptFile === '-' ? 0 : promptFile, 'utf8').trim()
-          : flags.prompt;
-        if (typeof text !== 'string' || !text) throw new BoardUsageError('--prompt or --prompt-file is required');
+        const text = promptText(flags);
+        if (!text) throw new BoardUsageError('--prompt or --prompt-file is required');
         const id = `note-${randomUUID()}`;
         const [x, y] = [numberFlag(flags, 'x'), numberFlag(flags, 'y')];
         const data = await update((board) => normalizeDesignBoard({
@@ -230,6 +239,37 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
           }],
         }));
         print(data, `[board] added a note to ${data.path}`);
+        return 0;
+      }
+      case 'shape': {
+        const shape = DESIGN_BOARD_SHAPES.find((candidate) => candidate === rest[0]);
+        if (!shape) throw new BoardUsageError(`a shape is required: ${DESIGN_BOARD_SHAPES.join(', ')}`);
+        const color = DESIGN_BOARD_SHAPE_COLORS.find((candidate) => candidate === (flags.color ?? 'none'));
+        if (!color) throw new BoardUsageError(`--color must be one of: ${DESIGN_BOARD_SHAPE_COLORS.join(', ')}`);
+        const text = promptText(flags);
+        if (shape === 'text' && !text) throw new BoardUsageError('--prompt or --prompt-file is required');
+        if (shape === 'line' && text) throw new BoardUsageError('a line has no text');
+        const id = `shape-${randomUUID()}`;
+        const textSize = numberFlag(flags, 'text-size') ?? DESIGN_BOARD_TEXT_SIZE;
+        const w = numberFlag(flags, 'width') ?? 320;
+        const h = numberFlag(flags, 'height') ?? (shape === 'line' ? 1 : shape === 'text' ? Math.round(textSize * 1.3) : 200);
+        const [x, y] = [numberFlag(flags, 'x'), numberFlag(flags, 'y')];
+        const data = await update((board) => normalizeDesignBoard({
+          ...board,
+          items: [...board.items, {
+            type: 'shape',
+            id,
+            x: x ?? Math.min(0, ...board.items.map((item) => item.x)),
+            y: y ?? Math.min(0, ...board.items.map((item) => item.y)) - h - 120,
+            w,
+            h,
+            shape,
+            color,
+            text,
+            textSize,
+          }],
+        }));
+        print(data, `[board] added a ${shape} to ${data.path}`);
         return 0;
       }
       case 'write': {
