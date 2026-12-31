@@ -132,8 +132,17 @@ describe('project boards', () => {
       expect(await cli(['shape', id, 'main', 'text'], { prompt: 'Checkout', x: '7' })).toBe(0);
       expect(await cli(['shape', id, 'main', 'star'])).toBe(2);
       expect((await read(id)).board.items.at(-1)).toMatchObject({ type: 'shape', shape: 'text', text: 'Checkout', x: 7 });
+      expect(await cli(['page', id, 'main', 'add', 'Flows'])).toBe(0);
+      expect(await cli(['move', id, 'main', 'screens/b.html'], { page: 'Flows' })).toBe(0);
+      expect(await cli(['page', id, 'main', 'rename', 'Flows', 'Checkout'])).toBe(0);
+      expect(await cli(['move', id, 'main', 'a.html'], { page: 'Flows' })).toBe(2);
+      const paged = (await read(id)).board;
+      expect(paged.pages.map((page) => page.name)).toEqual(['Page 1', 'Checkout']);
+      expect(paged.items.find((item) => item.type === 'screen' && item.file === 'screens/b.html')?.page).toBe(paged.pages[1]!.id);
+      expect(await cli(['page', id, 'main', 'remove', 'Checkout'])).toBe(0);
+      expect(await cli(['page', id, 'main', 'remove', 'Page 1'])).toBe(2);
       expect(await cli(['remove', id, 'main', 'a.html'])).toBe(0);
-      expect((await read(id)).board).toMatchObject({ hiddenFiles: ['a.html'], connectors: [] });
+      expect((await read(id)).board).toMatchObject({ hiddenFiles: ['a.html', 'screens/b.html'], connectors: [] });
       expect(await cli(['remove', id, 'main', 'a.html'])).toBe(2);
       expect(await cli(['create', id, 'main'])).toBe(1);
     } finally {

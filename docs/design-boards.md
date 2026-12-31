@@ -2,7 +2,8 @@
 
 A design board is a `*.board.json` file in a project. It shows the project's
 HTML pages side by side on one canvas. The board stores layout only: positions,
-sizes, device frames, notes, shapes, groups and arrows. Pages stay ordinary project
+sizes, device frames, notes, shapes, groups,
+arrows and pages. Pages stay ordinary project
 files, so editing a page never changes the board.
 
 - Rules shared by the daemon, CLI and web app: `packages/contracts/src/api/boards.ts`
@@ -35,6 +36,10 @@ files, so editing a page never changes the board.
   member of a group. Duplicating a page copies its file.
   Shortcuts: Ctrl/Cmd+D duplicate, Ctrl/Cmd+G group, `[` and `]` send to back
   and bring to front, arrows move by 10, with Shift by 50.
+- **Board pages** are separate canvases in one board. `pages` is empty until a
+  second one is added; from then on every item has a `page`. New files join the
+  page of their variant source or folder neighbours, else the first page. A
+  screen is on one page at a time. Export covers the open page.
 - **Drawing.** Rectangles, ellipses, lines and text (R, O, L, T; Shift keeps
   them even). On the canvas they are `shape` items of the board. While a page is
   being edited the same tools add ordinary elements to that page: absolutely

@@ -1178,7 +1178,7 @@ function printRootHelp() {
   od [--port <n>] [--host <addr>] [--no-open]
       Start the local daemon and open the web UI.
 
-  od board <list|read|create|add|remove|connect|note|shape|write> <projectId> [options]
+  od board <list|read|create|add|remove|connect|note|shape|page|move|write> <projectId> [options]
       Arrange a project's pages on a design board.
 
   od tools live-artifacts <create|list|update|refresh> [options]

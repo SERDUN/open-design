@@ -12,6 +12,16 @@ vi.mock('../../../src/providers/boards', async (original) => ({
   saveDesignBoard: vi.fn(),
 }));
 
+const written: string[] = [];
+vi.mock('../../../src/providers/registry', async (original) => ({
+  ...await original<typeof import('../../../src/providers/registry')>(),
+  fetchProjectFileText: vi.fn(async () => '<p>page</p>'),
+  writeProjectTextFile: vi.fn(async (_project: string, name: string) => {
+    written.push(name);
+    return { name };
+  }),
+}));
+
 const file = (name: string, kind: ProjectFile['kind'] = 'html'): ProjectFile => ({
   name, path: name, type: 'file', size: 1, mtime: 1, kind, mime: 'text/html',
 });
@@ -89,5 +99,32 @@ describe('DesignBoard', () => {
     renderBoard();
     expect(await screen.findByText('This board could not be opened')).toBeTruthy();
     expect(saveDesignBoard).not.toHaveBeenCalled();
+  });
+
+  it('duplicates a page of the board in one step that one undo takes back for good', async () => {
+    const start = addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']);
+    const background = { type: 'shape' as const, id: 'bg', x: -50, y: -50, w: 5000, h: 2000, shape: 'rectangle' as const, color: 'gray' as const, text: '', textSize: 32 };
+    const titled = { ...start, items: [background, ...start.items.map((item) => ({ ...item, title: 'Mine' }))] };
+    stubBoard(titled);
+    written.length = 0;
+    const view = renderBoard();
+    fireEvent.click(await screen.findByRole('button', { name: 'Board pages' }));
+    fireEvent.click(screen.getByRole('button', { name: /New page/ }));
+    await waitFor(() => expect(screen.getByText('Page 1')).toBeTruthy());
+    fireEvent.click(screen.getByText('Page 1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    const last = () => vi.mocked(saveDesignBoard).mock.lastCall![2];
+    await waitFor(() => expect(last().pages.map((page) => page.name)).toEqual(['Page 1', 'Page 2', 'Page 1 (2)']), { timeout: 3000 });
+    const copies = last().items.filter((item) => item.page === last().pages[2]!.id);
+    expect(written).toEqual(['a-copy.html', 'b-copy.html']);
+    expect(copies.map(({ type, x, y }) => ({ type, x, y }))).toEqual(titled.items.map(({ type, x, y }) => ({ type, x, y })));
+    expect(copies.filter((item) => item.type === 'screen' && item.title === 'Mine')).toHaveLength(2);
+
+    fireEvent.keyDown(screen.getByTestId('board-surface'), { key: 'z', code: 'KeyZ', ctrlKey: true });
+    // The copied files are in the project now, and must not come back by themselves.
+    view.rerender(<DesignBoard projectId="p" file={boardFile} files={[...pages, ...written.map((name) => file(name))]} readOnly={false} onOpenFile={vi.fn()} onRefreshFiles={vi.fn()} />);
+    await waitFor(() => expect(last().pages).toHaveLength(2), { timeout: 3000 });
+    expect(last().items).toHaveLength(3);
+    expect(last().hiddenFiles).toEqual(['a-copy.html', 'b-copy.html']);
   });
 });

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDesignBoardPage,
+  freeDesignBoardSpot,
+  designBoardPageView,
+  moveToDesignBoardPage,
+  removeDesignBoardPage,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
   designBoardVariantFiles,
@@ -120,6 +125,13 @@ describe('design board merge', () => {
     expect(screen(undone, 'b.html').x).toBe(200);
   });
 
+  it('lets a page sit on a drawn background, but not on words', () => {
+    const at = { id: 'x', x: 0, y: 0, w: 900, h: 900, color: 'gray' as const, text: '', textSize: 32, type: 'shape' as const };
+    const start = { x: 10, y: 10, w: 100, h: 100 };
+    expect(freeDesignBoardSpot([{ ...at, shape: 'rectangle' }], start)).toEqual({ x: 10, y: 10 });
+    expect(freeDesignBoardSpot([{ ...at, shape: 'text' }], start).x).toBeGreaterThan(900);
+  });
+
   it('reads shapes, keeps thin ones and drops what a line cannot have', () => {
     const { board, skipped } = parseDesignBoard({
       ...emptyDesignBoard(),
@@ -135,5 +147,53 @@ describe('design board merge', () => {
       { id: 'box', w: 20, h: 10, text: 'Start', textSize: 32 },
     ]);
     expect(board.items[1]).not.toHaveProperty('rising');
+  });
+
+  describe('pages', () => {
+    const paged = addDesignBoardPage(two, { id: 'p2', name: 'Flows' }, 'Page 1');
+    const first = paged.pages[0]!.id;
+
+    it('turns what was there into the first page', () => {
+      expect(paged.pages.map((page) => page.name)).toEqual(['Page 1', 'Flows']);
+      expect(paged.items.every((item) => item.page === first)).toBe(true);
+      expect(designBoardPageView(paged, 'p2').items).toEqual([]);
+      expect(designBoardPageView(paged, 'gone').items).toHaveLength(2);
+    });
+
+    it('places a new file next to its neighbours on their page only', () => {
+      const moved = moveToDesignBoardPage(paged, new Set([screen(paged, 'a.html').id]), 'p2');
+      const variant = addDesignBoardScreen(moved, 'a-variant-1.html');
+      expect(screen(variant, 'a-variant-1.html').page).toBe('p2');
+      expect(screen(addDesignBoardScreen(paged, 'c.html', { page: 'p2' }), 'c.html')).toMatchObject({ page: 'p2', x: 0, y: 0 });
+    });
+
+    it('drops arrows and groups that a move tears apart', () => {
+      const [a, b] = [screen(paged, 'a.html').id, screen(paged, 'b.html').id];
+      const linked = { ...paged, connectors: [{ id: 'c', from: a, to: b }] };
+      expect(moveToDesignBoardPage(linked, new Set([a]), 'p2').connectors).toEqual([]);
+      expect(moveToDesignBoardPage(linked, new Set([a, b]), 'p2').connectors).toHaveLength(1);
+    });
+
+    it('lets one member leave a group without taking the group apart', () => {
+      const three = addDesignBoardScreen(paged, 'c.html');
+      const grouped = { ...three, groups: [{ id: 'g', title: '' }], items: three.items.map((item) => ({ ...item, groupId: 'g' })) };
+      const moved = moveToDesignBoardPage(grouped, new Set([screen(grouped, 'a.html').id]), 'p2');
+      expect(moved.items.map((item) => item.groupId)).toEqual([undefined, 'g', 'g']);
+      const all = moveToDesignBoardPage(grouped, new Set(grouped.items.map((item) => item.id)), 'p2');
+      expect(all.items.every((item) => item.groupId === 'g' && item.page === 'p2')).toBe(true);
+    });
+
+    it('removes a page with its items, never the last page, and undo brings all of it back', () => {
+      const removed = removeDesignBoardPage(paged, first);
+      expect(removed).toMatchObject({ pages: [{ id: 'p2' }], items: [], hiddenFiles: ['a.html', 'b.html'] });
+      expect(removeDesignBoardPage(removed, 'p2')).toBe(removed);
+      expect(mergeDesignBoards(removed, paged, removed)).toEqual(paged);
+    });
+
+    it('keeps an item added by someone who did not know about the pages', () => {
+      const theirs = addDesignBoardScreen(two, 'c.html');
+      const merged = mergeDesignBoards(two, paged, theirs);
+      expect(screen(merged, 'c.html').page).toBe(first);
+    });
   });
 });

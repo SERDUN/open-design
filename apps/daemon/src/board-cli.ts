@@ -6,13 +6,17 @@ import {
   DESIGN_BOARD_SHAPES,
   DESIGN_BOARD_SHAPE_COLORS,
   DESIGN_BOARD_TEXT_SIZE,
+  addDesignBoardPage,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
+  designBoardPageView,
   emptyDesignBoard,
   isDesignBoardFileName,
+  moveToDesignBoardPage,
   normalizeDesignBoard,
   parseDesignBoardText,
   removeDesignBoardItems,
+  removeDesignBoardPage,
   type DesignBoardDocument,
   type DesignBoardFrame,
   type DesignBoardResponse,
@@ -31,9 +35,15 @@ export const BOARD_USAGE = `Usage:
   od board connect <projectId> <board> <from.html> <to.html> [--label <text>]
   od board note    <projectId> <board> (--prompt <text> | --prompt-file <path|->) [--x <n> --y <n>]
   od board shape   <projectId> <board> <rectangle|ellipse|line|text>
-                     [--x <n> --y <n>] [--width <n> --height <n>] [--color <none|gray|yellow|green|blue|pink>]
+                     [--x <n> --y <n>] [--width <n> --height <n>] [--color <none|yellow|orange|pink|purple|blue|green|gray>]
                      [--prompt <text> | --prompt-file <path|->] [--text-size <n>]
+  od board page    <projectId> <board> <add|remove> <name>
+  od board page    <projectId> <board> rename <name> <new name>
+  od board move    <projectId> <board> <page.html> --page <name>
   od board write   <projectId> <board> [--expected-revision <revision>] < board.json
+
+add, note and shape take --page <name> on a board with pages; without it they use
+the first page.
 
 <board> may omit the ${DESIGN_BOARD_FILE_SUFFIX} suffix.
 
@@ -46,7 +56,7 @@ Common options:
 
 export const BOARD_STRING_FLAGS = new Set([
   'daemon-url', 'workspace', 'workspace-member', 'x', 'y', 'width', 'height', 'frame', 'title',
-  'label', 'prompt', 'prompt-file', 'expected-revision', 'color', 'text-size',
+  'label', 'prompt', 'prompt-file', 'expected-revision', 'color', 'text-size', 'page',
 ]);
 export const BOARD_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'empty']);
 
@@ -80,6 +90,13 @@ function numberFlag(flags: BoardCliInput['flags'], name: string): number | undef
 
 function defined<T extends Record<string, unknown>>(value: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as never;
+}
+
+/** A page by its name, or by its id when names repeat. */
+function pageId(board: DesignBoardDocument, name: string): string {
+  const found = board.pages.find((page) => page.id === name) ?? board.pages.find((page) => page.name === name);
+  if (!found) throw new BoardUsageError(`no page "${name}"; this board has: ${board.pages.map((page) => page.name).join(', ') || 'no pages'}`);
+  return found.id;
 }
 
 function promptText(flags: BoardCliInput['flags']): string {
@@ -149,6 +166,13 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
       }
     };
 
+    const wantedPage = (board: DesignBoardDocument): { page?: string } => (
+      typeof flags.page === 'string' ? { page: pageId(board, flags.page) } : {}
+    );
+
+    /** What is already on the page a new item goes to. */
+    const neighbours = (board: DesignBoardDocument) => designBoardPageView(board, wantedPage(board).page).items;
+
     switch (sub) {
       case 'read': {
         const data = await read();
@@ -185,14 +209,15 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
           title: typeof flags.title === 'string' ? flags.title : undefined,
         });
         const data = await update((board) => {
+          const page = wantedPage(board);
           if (!board.items.some((item) => item.type === 'screen' && item.file === file)) {
-            return addDesignBoardScreen(board, file, overrides);
+            return addDesignBoardScreen(board, file, { ...overrides, ...page });
           }
           // Already placed: the same command adjusts it instead of failing.
           return normalizeDesignBoard({
             ...board,
             items: board.items.map((item) => (
-              item.type === 'screen' && item.file === file ? { ...item, ...overrides } : item
+              item.type === 'screen' && item.file === file ? { ...item, ...overrides, ...page } : item
             )),
           });
         });
@@ -231,11 +256,12 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
           items: [...board.items, {
             type: 'note',
             id,
-            x: x ?? Math.min(0, ...board.items.map((item) => item.x)),
-            y: y ?? Math.min(0, ...board.items.map((item) => item.y)) - NOTE_SIZE.h - 120,
+            x: x ?? Math.min(0, ...neighbours(board).map((item) => item.x)),
+            y: y ?? Math.min(0, ...neighbours(board).map((item) => item.y)) - NOTE_SIZE.h - 120,
             ...NOTE_SIZE,
             text,
             color: 'yellow',
+            ...wantedPage(board),
           }],
         }));
         print(data, `[board] added a note to ${data.path}`);
@@ -259,17 +285,48 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
           items: [...board.items, {
             type: 'shape',
             id,
-            x: x ?? Math.min(0, ...board.items.map((item) => item.x)),
-            y: y ?? Math.min(0, ...board.items.map((item) => item.y)) - h - 120,
+            x: x ?? Math.min(0, ...neighbours(board).map((item) => item.x)),
+            y: y ?? Math.min(0, ...neighbours(board).map((item) => item.y)) - h - 120,
             w,
             h,
             shape,
             color,
             text,
             textSize,
+            ...wantedPage(board),
           }],
         }));
         print(data, `[board] added a ${shape} to ${data.path}`);
+        return 0;
+      }
+      case 'page': {
+        const [action, name, newName] = rest;
+        if (!name) throw new BoardUsageError('a page name is required');
+        if (action === 'add') {
+          const page = { id: `page-${randomUUID()}`, name };
+          const data = await update((board) => addDesignBoardPage(board, page, 'Page 1'));
+          print(data, `[board] added page ${name} to ${data.path}`);
+        } else if (action === 'remove') {
+          const data = await update((board) => {
+            if (board.pages.length < 2) throw new BoardUsageError('a board keeps at least one page');
+            return removeDesignBoardPage(board, pageId(board, name));
+          });
+          print(data, `[board] removed page ${name} from ${data.path}`);
+        } else if (action === 'rename' && newName) {
+          const data = await update((board) => {
+            const id = pageId(board, name);
+            return { ...board, pages: board.pages.map((page) => (page.id === id ? { ...page, name: newName } : page)) };
+          });
+          print(data, `[board] renamed page ${name} to ${newName}`);
+        } else throw new BoardUsageError('use: page add <name>, page remove <name> or page rename <name> <new name>');
+        return 0;
+      }
+      case 'move': {
+        const [file] = rest;
+        const { page } = flags;
+        if (!file || typeof page !== 'string') throw new BoardUsageError('a page file and --page are required');
+        const data = await update((board) => moveToDesignBoardPage(board, new Set([screenId(board, file)]), pageId(board, page)));
+        print(data, `[board] moved ${file} to ${page}`);
         return 0;
       }
       case 'write': {

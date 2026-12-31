@@ -1,4 +1,9 @@
-import type { DesignBoardDocument, DesignBoardScreen, DesignBoardShape } from '@open-design/contracts';
+import {
+  DESIGN_BOARD_NOTE_TEXT_SIZE,
+  type DesignBoardDocument,
+  type DesignBoardScreen,
+  type DesignBoardShape,
+} from '@open-design/contracts';
 import { requestPreviewSnapshot } from '../../runtime/exports';
 import {
   FRAME_INSETS,
@@ -22,12 +27,16 @@ const PARALLEL_CAPTURES = 3;
 const MAX_EXPORT_SIDE = 8_000;
 /** The same colours as in the stylesheet, for a picture that has none. */
 const SHAPE_INK = {
-  none: '#202020', gray: '#848484', yellow: '#b58900', green: '#3c9a2e', blue: '#1a74ff', pink: '#d6336c',
+  none: '#202020', yellow: '#b58900', orange: '#c2560c', pink: '#d6336c', purple: '#7a3fd1',
+  blue: '#1a74ff', green: '#3c9a2e', gray: '#848484',
 } as const;
 const INK = '#202020';
 const FONT = 'system-ui, sans-serif';
 const TEXT_LEADING = 1.3;
-const NOTE_FILL = { yellow: '#fff3b0', green: '#d9f7c8', blue: '#d6e8ff', pink: '#ffdce8' } as const;
+const NOTE_FILL = {
+  yellow: '#fff3b0', orange: '#ffe2c7', pink: '#ffdce8', purple: '#eadfff',
+  blue: '#d6e8ff', green: '#d9f7c8', gray: '#d9d9d9',
+} as const;
 
 export const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
@@ -209,7 +218,7 @@ function drawShape(context: CanvasRenderingContext2D, item: DesignBoardShape): v
     context.lineWidth = 3;
     context.stroke();
   } else if (shape !== 'text') {
-    context.fillStyle = color === 'gray' ? '#d9d9d9' : NOTE_FILL[color as keyof typeof NOTE_FILL];
+    context.fillStyle = color === 'none' ? 'transparent' : NOTE_FILL[color];
     context.fill();
   }
   if (!item.text) return;
@@ -217,7 +226,7 @@ function drawShape(context: CanvasRenderingContext2D, item: DesignBoardShape): v
   const inner = isText ? 0 : 12;
   context.save();
   context.fillStyle = isText ? ink : INK;
-  context.font = `500 ${textSize}px ${FONT}`;
+  context.font = `${item.bold ? 700 : 500} ${textSize}px ${FONT}`;
   context.textBaseline = 'middle';
   if (!isText) context.textAlign = 'center';
   const lines = wrapText(context, item.text, w - inner * 2);
@@ -293,9 +302,10 @@ export async function exportBoardImage(
       context.save();
       context.clip();
       context.fillStyle = '#202020';
-      context.font = font(18, 400);
+      const size = item.textSize ?? DESIGN_BOARD_NOTE_TEXT_SIZE;
+      context.font = font(size, 400);
       wrapText(context, item.text, item.w - 32).forEach((line, index) => {
-        context.fillText(line, item.x + 16, item.y + 34 + index * 26);
+        context.fillText(line, item.x + 16, item.y + 16 + size + index * Math.round(size * 1.45));
       });
       context.restore();
       continue;

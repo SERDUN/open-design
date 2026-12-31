@@ -1,4 +1,4 @@
-import type { DesignBoardShape, DesignBoardShapeColor, DesignBoardShapeKind } from '@open-design/contracts';
+import { DESIGN_BOARD_NOTE_TEXT_SIZE, type DesignBoardNote, type DesignBoardShape, type DesignBoardShapeColor, type DesignBoardShapeKind } from '@open-design/contracts';
 import styles from './DesignBoard.module.css';
 
 /** The lines of a shape. `hit` also draws a wider invisible edge to grab. */
@@ -26,5 +26,10 @@ export function ShapeDrawing({ shape, color, w, h, rising = false, hit = false }
 }
 
 export function shapeTextStyle(shape: DesignBoardShape) {
-  return { fontSize: shape.textSize, lineHeight: 1.3 };
+  return { fontSize: shape.textSize, lineHeight: 1.3, fontWeight: shape.bold ? 700 : 500 };
+}
+
+export function noteTextStyle(note: DesignBoardNote) {
+  const size = note.textSize ?? DESIGN_BOARD_NOTE_TEXT_SIZE;
+  return { fontSize: size, lineHeight: `${Math.round(size * 1.45)}px` };
 }
