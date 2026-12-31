@@ -13,6 +13,7 @@ import {
 } from '../../../src/edit-mode/source-patches';
 import { emptyManualEditStyles, type ManualEditTarget } from '../../../src/edit-mode/types';
 import { readPageLayers, textContrast } from '../../../src/components/design-board/page-layers';
+import { readPageTweaks, setPageTweak, tweakLabel } from '../../../src/components/design-board/page-tweaks';
 import { buildSrcdoc } from '../../../src/runtime/srcdoc';
 
 const page = '<!doctype html><html><head><style>p{}</style></head><body><main class="hero"><h1>Title</h1><p id="lead">One</p><p>Two</p></main><script>1</script></body></html>';
@@ -50,14 +51,36 @@ describe('structure edits', () => {
   });
 });
 
+describe('tweaks of a component page', () => {
+  const page = `<x-dc></x-dc><script type="text/x-dc" data-dc-script data-props='{"accentColor":{"editor":"color","default":"#112233","options":["#112233","#445566"]},"title":{"editor":"text","default":"Tom &amp; Al&#39;s > all"},"rows":{"editor":"int","default":3,"min":1},"item":{"editor":null},"$preview":{"width":10}}'>
+class Component extends DCLogic {}
+</script>`;
+
+  it('reads the controls the page declares', () => {
+    expect(readPageTweaks(page).map((tweak) => [tweak.name, tweak.editor, tweak.value])).toEqual([
+      ['accentColor', 'color', '#112233'], ['title', 'text', "Tom & Al's > all"], ['rows', 'number', 3],
+    ]);
+    expect(readPageTweaks('<p>plain</p>')).toEqual([]);
+    expect(tweakLabel('accentColor')).toBe('Accent color');
+  });
+
+  it('writes one value and leaves the rest of the file alone', () => {
+    const next = setPageTweak(page, 'title', `It's "new" & <b>`).source;
+    expect(readPageTweaks(next).map((tweak) => tweak.value)).toEqual(['#112233', `It's "new" & <b>`, 3]);
+    expect(next.slice(next.indexOf('class'))).toBe(page.slice(page.indexOf('class')));
+    expect(next).toContain('"$preview":{"width":10}');
+    expect(setPageTweak(page, 'nothing', 1)).toEqual({ ok: false, source: page });
+  });
+});
+
 describe('text contrast', () => {
   const target = (id: string, color: string, backgroundColor: string, kind: ManualEditTarget['kind'] = 'text') => ({
     id, kind, styles: emptyManualEditStyles(),
     computedSummary: { color, backgroundColor, fontSize: '16px', fontWeight: '400' },
   }) as ManualEditTarget;
   const layers = [
-    { id: 'box', label: '', depth: 0, parentId: null },
-    { id: 'text', label: '', depth: 1, parentId: 'box' },
+    { id: 'box', label: '', depth: 0, parentId: null, group: true },
+    { id: 'text', label: '', depth: 1, parentId: 'box', group: false },
   ];
   const ratio = (color: string, own: string, behind: string) => {
     const item = target('text', color, own);

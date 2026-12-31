@@ -21,6 +21,16 @@ files, so editing a page never changes the board.
   the project's first other board, and makes one with every page on first use.
   In a page's preview, Board is the third view next to Preview and Source and
   opens the board at that page.
+- **Playing.** Play (Ctrl or Cmd+Enter) shows one screen at a time with working
+  controls. Links to other pages of the project lead to their screens, arrows step
+  through the board page in reading order. While a page is in use on the board, a
+  link moves on to the linked screen. Pages report links and Escape as messages
+  (`board-page-messages.ts`); only a plain project path is accepted.
+- **Tweaks.** Controls a component page declares in `data-props` show in its
+  editor while nothing is selected. Changing one rewrites its `default`.
+- **Components.** What a `<dc-import>` became is picked as a whole and carries
+  `data-od-component`; its look is changed in its own file. Copies made by a loop
+  share one place in the source, so all of them are outlined.
 - **New pages join by themselves** unless `autoAdd` is off. A page removed from
   the board is listed in `hiddenFiles` and stays off until it is added by hand.
 - **Variants** are named `<page>-variant-<n>.html` and are placed under their page.
@@ -46,13 +56,13 @@ files, so editing a page never changes the board.
   screen is on one page at a time. Export covers the open page.
 - **Import.** Importing a ZIP of a Claude Design canvas ("New project" → import,
   or `od board import`) makes a board: artboards, pages, titles, notes,
-  rectangles, ovals, lines and sections. Pens, pictures and link cards placed
-  directly on the canvas are left out. Artboards stay `.dc.html` component pages
+  rectangles, ovals, lines, arrows, pen strokes and sections. Pictures and link
+  cards placed directly on the canvas are left out, and so is a stroke's rotation. Artboards stay `.dc.html` component pages
   and run on `support.js`, a small runtime written next to them when the ZIP has
   none (`apps/daemon/src/design/dc-page-runtime.ts`). It covers holes, `sc-if`,
   `sc-for`, `dc-import`, events and state, but not `x-import`.
 - **Drawing.** Rectangles, ellipses, lines and text (R, O, L, T; Shift keeps
-  them even). On the canvas they are `shape` items of the board. While a page is
+  them even), and for the canvas only arrows and freehand lines (A, P). On the canvas they are `shape` items of the board. While a page is
   being edited the same tools add ordinary elements to that page: absolutely
   positioned, inside the positioned section they were drawn over, or in the body.
 - **Several elements.** Shift+click in a page, or Shift, Ctrl or Cmd+click in its

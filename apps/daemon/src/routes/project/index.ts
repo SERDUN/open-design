@@ -1390,6 +1390,11 @@ ${COMMENT_IDENTITY_HELPERS}
     hoveredId = null;
     window.parent.postMessage({ type: 'od:comment-leave' }, '*');
   }, true);
+  // The host cannot hear keys pressed in here. Escape, unless the page used it,
+  // is how a person leaves a page they are trying out.
+  window.addEventListener('keydown', function(ev){
+    if (ev.key === 'Escape' && !ev.defaultPrevented) window.parent.postMessage({ type: 'od:preview-escape' }, '*');
+  });
   // Keep same-project HTML navigation in the workspace even on the canonical
   // URL transport. Otherwise leaving Manual Edit makes a link replace the
   // iframe document while the workspace tab still points at the old file.

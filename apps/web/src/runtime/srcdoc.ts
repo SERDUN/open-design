@@ -67,6 +67,7 @@ import {
   buildManualEditBridgeStyle,
   buildManualEditKeyboardGuard,
   MANUAL_EDIT_DISCOVERY_SELECTOR,
+  MANUAL_EDIT_CANVAS_SELECTOR,
   MANUAL_EDIT_SOURCE_PATH_ATTR,
 } from '../edit-mode/bridge';
 import { isApprovedFontStylesheetHref } from './deck-thumbnail-parser';
@@ -1321,7 +1322,7 @@ function annotateManualEditSourcePaths(doc: string): string {
   if (typeof DOMParser === 'undefined') return doc;
   try {
     const parsed = new DOMParser().parseFromString(doc, 'text/html');
-    parsed.body.querySelectorAll(MANUAL_EDIT_DISCOVERY_SELECTOR).forEach((el) => {
+    parsed.body.querySelectorAll(`${MANUAL_EDIT_DISCOVERY_SELECTOR}, ${MANUAL_EDIT_CANVAS_SELECTOR}`).forEach((el) => {
       if (el.hasAttribute(MANUAL_EDIT_SOURCE_PATH_ATTR)) return;
       const path = sourcePathForElement(el);
       if (path) el.setAttribute(MANUAL_EDIT_SOURCE_PATH_ATTR, path);

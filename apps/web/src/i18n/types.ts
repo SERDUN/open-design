@@ -3936,6 +3936,12 @@ export interface Dict {
   'board.fit': string;
   'board.group': string;
   'board.groupName': string;
+  'board.play': string;
+  'board.previousScreen': string;
+  'board.nextScreen': string;
+  'board.tweaks': string;
+  'board.editComponent': string;
+  'board.componentHint': string;
   'board.bold': string;
   'board.pages': string;
   'board.pageName': string;
