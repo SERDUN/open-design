@@ -222,24 +222,11 @@ describe('entry layout materials (styles/home/entry-layout.css)', () => {
     expect(declarations(entryLayoutCss, '.entry-nav-rail__team-chevron')).toMatch(/flex:\s*0 0 14px/);
   });
 
-  it('lists every recent project and scrolls the LIST past ~11 rows, shrinking with the window (OPEND-2757)', () => {
-    const list = declarations(entryLayoutCss, '.entry-nav-rail__recent-list');
-    expect(list).toMatch(/max-height:\s*calc\(11 \* 38px \+ 10 \* 2px \+ 2px\)/);
-    expect(list).toMatch(/overflow-y:\s*auto/);
-    expect(list).toMatch(/min-height:\s*0/);
-    // The flex chain that lets the cap shrink with the viewport instead of
-    // pushing the fixed rows below the list out of the rail.
-    for (const selector of [
-      '.entry-nav-rail__team-section',
-      '.entry-nav-rail__recent',
-      '.entry-nav-rail__recent > .accordion-collapsible',
-    ]) {
-      expect(declarations(entryLayoutCss, selector), selector).toMatch(/min-height:\s*0/);
-      expect(declarations(entryLayoutCss, selector), selector).toMatch(/flex:\s*0 1 auto/);
-    }
-    expect(
-      declarations(entryLayoutCss, '.entry-nav-rail__recent > .accordion-collapsible > .accordion-collapsible-inner'),
-    ).toMatch(/display:\s*flex/);
+  it('scrolls recent projects and pinned groups together, above a fixed account dock', () => {
+    const projects = declarations(entryLayoutCss, '.entry-nav-rail__projects');
+    expect(projects).toMatch(/min-height:\s*0/);
+    expect(projects).toMatch(/overflow:\s*auto/);
+    expect(declarations(entryLayoutCss, '.entry-nav-rail__account-dock')).toMatch(/flex:\s*0 0 auto/);
   });
 
   it('dresses the chrome-row search + rail toggle as icon squares on the selected-row fill', () => {

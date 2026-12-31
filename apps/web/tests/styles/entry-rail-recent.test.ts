@@ -29,9 +29,7 @@ describe('entry rail — 最近浏览过 rows', () => {
     );
   });
 
-  it('gives the section the destinations\' geometry: 16px above, 38px rows, 12px corners', () => {
-    expect(declarations('.entry-nav-rail__recent')).toMatch(/margin-top:\s*calc\(16px - 2px\)/);
-
+  it('gives the section the destinations\' geometry: 38px rows, 12px corners', () => {
     const head = declarations('.entry-nav-rail__recent-head');
     expect(head).toMatch(/min-height:\s*38px/);
     expect(head).toMatch(/padding:\s*8px 10px 8px 16px/);
@@ -99,34 +97,12 @@ describe('entry rail — 最近浏览过 rows', () => {
     expect(declarations('.entry-nav-rail__recent-menu button')).toMatch(/font-size:\s*13px/);
   });
 
-  it('gives the rail a height to shrink to, so the list scrolls instead of the footer leaving (OPEND-2757)', () => {
-    // The shell's single grid row is pinned to the container: an implicit
-    // `auto` row sized to the rail's content, which is what pushed the social
-    // links under the window in a short viewport.
+  it('gives the rail a height to shrink to, so the projects scroll instead of the footer leaving (OPEND-2757)', () => {
     expect(declarations('.entry-shell--no-header .entry')).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\)/);
-    // Every box from the grid item down to the list opts out of the
-    // content-height minimum, and none of them GROWS to fill: a short list
-    // leaves the rail exactly as it was.
-    expect(declarations('.entry-nav-rail')).toMatch(/min-height:\s*0/);
-    expect(declarations('.entry-nav-rail__panel')).toMatch(/min-height:\s*0/);
-    expect(declarations('.entry-nav-rail__group')).toMatch(/min-height:\s*0/);
-    for (const selector of [
-      '.entry-nav-rail__team-section',
-      '.entry-nav-rail__recent',
-      '.entry-nav-rail__recent > .accordion-collapsible',
-    ]) {
-      const block = declarations(selector);
-      expect(block, selector).toMatch(/flex:\s*0 1 auto/);
-      expect(block, selector).toMatch(/min-height:\s*0/);
+    for (const selector of ['.entry-nav-rail', '.entry-nav-rail__panel', '.entry-nav-rail__group', '.entry-nav-rail__projects']) {
+      expect(declarations(selector), selector).toMatch(/min-height:\s*0/);
     }
-    expect(declarations('.entry-nav-rail__recent > .accordion-collapsible > .accordion-collapsible-inner'))
-      .toMatch(/min-height:\s*0/);
-    // The list is the one scroll container, with the ~11-row desktop target as
-    // its ceiling rather than a fixed height.
-    const list = declarations('.entry-nav-rail__recent-list');
-    expect(list).toMatch(/min-height:\s*0/);
-    expect(list).toMatch(/max-height:\s*calc\(11 \* 38px \+ 10 \* 2px \+ 2px\)/);
-    expect(list).toMatch(/overflow-y:\s*auto/);
+    expect(declarations('.entry-nav-rail__projects')).toMatch(/flex:\s*0 1 auto/);
   });
 
   it('keeps the inline rename inside the row box on the frosted panel', () => {

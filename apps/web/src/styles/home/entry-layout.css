@@ -7137,9 +7137,6 @@ body[data-web-modal-scroll-lock] .entry-main--scroll {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* X's own mark (inline SVG — it is not in the Remix set the Icon component
-   draws from). Sized in the markup like its Discord / mail neighbours; the
-   colour rides the link so hover moves all three together. */
 /* Plan + credits block under the identity header (upgrade CTA on the plan
    row, then remaining/bonus credit rows), mirroring the reference card. */
 /* Panel box, 1:1 with the design (docs/ui-previews/plan-panels/index.html):
