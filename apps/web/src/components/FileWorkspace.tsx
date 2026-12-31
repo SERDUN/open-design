@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { Button } from '@open-design/components';
 import { createPortal } from 'react-dom';
+import { addNewDesignBoardScreens, emptyDesignBoard, isDesignBoardFileName } from '@open-design/contracts';
 import type { DesignSystemEditClickProps, TrackingArtifactKind, TrackingProjectKind } from '@open-design/contracts/analytics';
 import { isObservedShareFileSwitch, type ObservedPublicShareLink, type ObservedShareUpdateRequest } from './share/observed-public-share-link';
 import type { ShareLoginReturn } from './share/share-login-return';
@@ -58,6 +59,8 @@ import { downloadDesignSystemArchive, downloadProjectArchive } from '../runtime/
 import { finalizeBrandProject } from '../runtime/brands';
 import { deriveFileOps, type FileOpEntry } from '../runtime/file-ops';
 import { parseDesignMd } from '../runtime/design-md-parse';
+import { saveDesignBoard } from '../providers/boards';
+import { DesignBoard } from './design-board/DesignBoard';
 import {
   deleteBrandImage,
   deleteBrandLogo,
@@ -289,6 +292,8 @@ interface Props {
   onRemovePreviewComment?: (commentId: string) => Promise<boolean>;
   onReorderPreviewComment?: (commentId: string, sortKey: number) => Promise<void>;
   onSendBoardCommentAttachments?: (attachments: ChatCommentAttachment[], images?: File[]) => Promise<CommentSendResult> | CommentSendResult;
+  /** Queue a chat task about whole project pages, from a design board. */
+  onSendDesignBoardTask?: (prompt: string, filePaths: string[]) => Promise<boolean>;
   onBrandExtractionStopRequest?: () => void;
   onRequestBrowserUsePrompt?: (prompt: string) => void;
   onPluginFolderAgentAction?: (
@@ -1376,6 +1381,7 @@ export function FileWorkspace({
   onRemovePreviewComment,
   onReorderPreviewComment,
   onSendBoardCommentAttachments,
+  onSendDesignBoardTask,
   onBrandExtractionStopRequest,
   onRequestBrowserUsePrompt,
   onPluginFolderAgentAction,
@@ -2823,6 +2829,29 @@ export function FileWorkspace({
     }
   }
 
+  async function createDesignBoard() {
+    const taken = new Set(files.map((file) => file.name.toLowerCase()));
+    const prefix = uploadDir ? `${uploadDir}/` : '';
+    let target = `${prefix}main.board.json`;
+    for (let index = 2; taken.has(target.toLowerCase()); index += 1) target = `${prefix}main-${index}.board.json`;
+    try {
+      const pages = visibleFiles.filter((file) => file.kind === 'html').map((file) => file.name);
+      const saved = await saveDesignBoard(
+        projectId,
+        target,
+        addNewDesignBoardScreens(emptyDesignBoard(), pages),
+        null,
+        workspaceContext,
+      );
+      onManualFileWritten?.(saved.file);
+      await onRefreshFiles();
+      await refreshProjectFolders();
+      openFile(saved.file.name, { forcePersist: true });
+    } catch {
+      setLauncherToast({ message: t('board.createFailed'), tone: 'error' });
+    }
+  }
+
   async function createMarkdownDocument() {
     const target = nextMarkdownDocumentPath(files, uploadDir);
     const file = await writeProjectTextFile(
@@ -3177,6 +3206,7 @@ export function FileWorkspace({
   }, [activeTab, visibleFiles, sketches]);
   const activeViewerFile =
     activeFile && !(activeFile.kind === 'sketch' && isSketchName(activeFile.name))
+      && !isDesignBoardFileName(activeFile.name)
       ? activeFile
       : null;
   const activeHtmlViewerFile = activeViewerFile?.kind === 'html' ? activeViewerFile : null;
@@ -4004,6 +4034,7 @@ export function FileWorkspace({
     // creator. The dialog itself still owns the actual write (createBlankPage).
     createPage: () => setPageCreatorOpen(true),
     createSketch: () => void startNewSketch(),
+    createBoard: () => void createDesignBoard(),
     createDocument: () => void createMarkdownDocument(),
     uploadDesignFiles: () => fileInputRef.current?.click(),
     // Terminal needs only the project id — spawn the PTY here and hand the
@@ -4546,6 +4577,7 @@ export function FileWorkspace({
               });
               void createMarkdownDocument();
             }}
+            onNewBoard={() => void createDesignBoard()}
             onNewSketch={() => {
               trackFileManagerClick(analytics.track, {
                 page_name: 'file_manager',
@@ -4599,6 +4631,18 @@ export function FileWorkspace({
           />
         ) : isBrowserTabId(activeTab) ? (
           null
+        ) : activeFile && isDesignBoardFileName(activeFile.name) ? (
+          <DesignBoard
+            key={`${projectId}:${activeFile.name}`}
+            projectId={projectId}
+            file={activeFile}
+            files={visibleFiles}
+            readOnly={Boolean(viewerOnly)}
+            workspaceContext={workspaceContext}
+            onSendTask={commentSendDisabled ? undefined : onSendDesignBoardTask}
+            onOpenFile={openFile}
+            onRefreshFiles={onRefreshFiles}
+          />
         ) : isActiveSketch && activeFile ? (
           activeSketch?.loaded ? (
             <SketchEditor
@@ -8781,6 +8825,7 @@ function kindIconName(
   | 'globe'
   | 'image'
   | 'pencil'
+  | 'artboard'
   | 'file'
   | null {
   if (kind === 'browser') return 'globe';
@@ -8788,6 +8833,7 @@ function kindIconName(
   if (kind === 'html') return 'file-code';
   if (kind === 'image') return 'image';
   if (kind === 'sketch') return 'pencil';
+  if (kind === 'board') return 'artboard';
   if (kind === 'code') return 'file-code';
   if (kind === 'text') return 'file';
   return 'file';

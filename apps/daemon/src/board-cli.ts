@@ -1,0 +1,252 @@
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  DESIGN_BOARD_FILE_SUFFIX,
+  DESIGN_BOARD_FRAMES,
+  addDesignBoardScreen,
+  addNewDesignBoardScreens,
+  emptyDesignBoard,
+  isDesignBoardFileName,
+  normalizeDesignBoard,
+  parseDesignBoardText,
+  removeDesignBoardItems,
+  type DesignBoardDocument,
+  type DesignBoardFrame,
+  type DesignBoardResponse,
+  type DesignBoardsResponse,
+  type SaveDesignBoardResponse,
+} from '@open-design/contracts';
+
+export const BOARD_USAGE = `Usage:
+  od board list    <projectId>
+  od board read    <projectId> <board>
+  od board create  <projectId> <board> [--empty]
+                     A new board starts with every HTML page of the project.
+  od board add     <projectId> <board> <page.html> [--x <n> --y <n>] [--width <n> --height <n>]
+                     [--frame <none|phone|tablet|desktop|browser>] [--title <text>]
+  od board remove  <projectId> <board> <page.html>
+  od board connect <projectId> <board> <from.html> <to.html> [--label <text>]
+  od board note    <projectId> <board> (--prompt <text> | --prompt-file <path|->) [--x <n> --y <n>]
+  od board write   <projectId> <board> [--expected-revision <revision>] < board.json
+
+<board> may omit the ${DESIGN_BOARD_FILE_SUFFIX} suffix.
+
+Common options:
+  --daemon-url <url>   OpenDesign daemon HTTP base.
+  --workspace <id>     Exact Workspace for bound project requests.
+  --workspace-member <id>
+                       Exact caller membership for bound project requests.
+  --json               Emit raw JSON.`;
+
+export const BOARD_STRING_FLAGS = new Set([
+  'daemon-url', 'workspace', 'workspace-member', 'x', 'y', 'width', 'height', 'frame', 'title',
+  'label', 'prompt', 'prompt-file', 'expected-revision',
+]);
+export const BOARD_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'empty']);
+
+/** How often a read-modify-write starts over when someone else saved first. */
+const MAX_ATTEMPTS = 5;
+const NOTE_SIZE = { w: 280, h: 160 };
+
+export interface BoardCliInput {
+  positionals: string[];
+  flags: Record<string, string | boolean | undefined>;
+  baseUrl: string;
+  headers: Record<string, string>;
+}
+
+class BoardUsageError extends Error {}
+class BoardHttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+function numberFlag(flags: BoardCliInput['flags'], name: string): number | undefined {
+  const raw = flags[name];
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  if (typeof raw !== 'string' || !raw.trim() || !Number.isFinite(value)) {
+    throw new BoardUsageError(`--${name} must be a number`);
+  }
+  return value;
+}
+
+function defined<T extends Record<string, unknown>>(value: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as never;
+}
+
+function screenId(board: DesignBoardDocument, file: string): string {
+  const screen = board.items.find((item) => item.type === 'screen' && item.file === file);
+  if (!screen) throw new BoardUsageError(`${file} is not on this board`);
+  return screen.id;
+}
+
+export async function runBoardCommand({ positionals, flags, baseUrl, headers }: BoardCliInput): Promise<number> {
+  const [sub, projectId, boardName, ...rest] = positionals;
+  const api = `${baseUrl}/api/projects/${encodeURIComponent(projectId ?? '')}`;
+
+  async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+    const response = await fetch(url, {
+      ...init,
+      headers: { ...headers, ...(init.body ? { 'content-type': 'application/json' } : {}) },
+    });
+    const text = await response.text();
+    if (response.ok) return JSON.parse(text) as T;
+    let message = text || response.statusText;
+    try {
+      const body = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
+      message = (typeof body.error === 'string' ? body.error : body.error?.message) ?? body.message ?? message;
+    } catch {
+      // Not a structured error; the raw body is the best explanation there is.
+    }
+    throw new BoardHttpError(response.status, message);
+  }
+
+  const print = (data: unknown, line: string) => {
+    process.stdout.write(flags.json ? `${JSON.stringify(data, null, 2)}\n` : `${line}\n`);
+  };
+
+  try {
+    if (!sub || !projectId) throw new BoardUsageError('a subcommand and a project id are required');
+    if (sub === 'list') {
+      const data = await request<DesignBoardsResponse>(`${api}/boards`);
+      print(data, data.boards
+        .map((board) => `${board.path}\t${board.invalid ? 'unreadable' : `${board.screenCount} screens`}`)
+        .join('\n') || 'No boards.');
+      return 0;
+    }
+    if (!boardName) throw new BoardUsageError('a board name is required');
+    const path = isDesignBoardFileName(boardName) ? boardName : `${boardName}${DESIGN_BOARD_FILE_SUFFIX}`;
+    const read = () => request<DesignBoardResponse>(`${api}/board?path=${encodeURIComponent(path)}`);
+    const save = (board: DesignBoardDocument, expectedRevision: string | null) => (
+      request<SaveDesignBoardResponse>(`${api}/board`, {
+        method: 'PUT',
+        body: JSON.stringify({ path, board, expectedRevision }),
+      })
+    );
+    /** Re-read and re-apply on a conflict, so a parallel save is never lost. */
+    const update = async (change: (board: DesignBoardDocument) => DesignBoardDocument) => {
+      for (let attempt = 1; ; attempt += 1) {
+        const current = await read();
+        try {
+          return await save(change(current.board), current.revision);
+        } catch (error) {
+          if (!(error instanceof BoardHttpError) || error.status !== 409 || attempt >= MAX_ATTEMPTS) throw error;
+        }
+      }
+    };
+
+    switch (sub) {
+      case 'read': {
+        const data = await read();
+        process.stdout.write(`${JSON.stringify(flags.json ? data : data.board, null, 2)}\n`);
+        if (data.skipped > 0) console.error(`[board] warning: skipped ${data.skipped} malformed entries`);
+        return 0;
+      }
+      case 'create': {
+        let board = emptyDesignBoard();
+        if (!flags.empty) {
+          const { files } = await request<{ files: { name: string; kind: string }[] }>(`${api}/files`);
+          board = addNewDesignBoardScreens(
+            board,
+            files.filter((file) => file.kind === 'html').map((file) => file.name),
+          );
+        }
+        const data = await save(board, null);
+        print(data, `[board] created ${data.path} with ${data.board.items.length} screens`);
+        return 0;
+      }
+      case 'add': {
+        const [file] = rest;
+        if (!file) throw new BoardUsageError('a page is required');
+        const frame = DESIGN_BOARD_FRAMES.find((candidate) => candidate === flags.frame);
+        if (flags.frame !== undefined && !frame) {
+          throw new BoardUsageError(`--frame must be one of: ${DESIGN_BOARD_FRAMES.join(', ')}`);
+        }
+        const overrides = defined({
+          x: numberFlag(flags, 'x'),
+          y: numberFlag(flags, 'y'),
+          w: numberFlag(flags, 'width'),
+          h: numberFlag(flags, 'height'),
+          frame: frame as DesignBoardFrame | undefined,
+          title: typeof flags.title === 'string' ? flags.title : undefined,
+        });
+        const data = await update((board) => {
+          if (!board.items.some((item) => item.type === 'screen' && item.file === file)) {
+            return addDesignBoardScreen(board, file, overrides);
+          }
+          // Already placed: the same command adjusts it instead of failing.
+          return normalizeDesignBoard({
+            ...board,
+            items: board.items.map((item) => (
+              item.type === 'screen' && item.file === file ? { ...item, ...overrides } : item
+            )),
+          });
+        });
+        print(data, `[board] placed ${file} on ${data.path}`);
+        return 0;
+      }
+      case 'remove': {
+        const [file] = rest;
+        if (!file) throw new BoardUsageError('a page is required');
+        const data = await update((board) => removeDesignBoardItems(board, new Set([screenId(board, file)])));
+        print(data, `[board] removed ${file} from ${data.path}`);
+        return 0;
+      }
+      case 'connect': {
+        const [from, to] = rest;
+        if (!from || !to || from === to) throw new BoardUsageError('two different pages are required');
+        const id = `connector-${randomUUID()}`;
+        const label = typeof flags.label === 'string' ? flags.label : undefined;
+        const data = await update((board) => normalizeDesignBoard({
+          ...board,
+          connectors: [
+            ...board.connectors,
+            { id, from: screenId(board, from), to: screenId(board, to), ...(label ? { label } : {}) },
+          ],
+        }));
+        print(data, `[board] connected ${from} to ${to}`);
+        return 0;
+      }
+      case 'note': {
+        const promptFile = flags['prompt-file'];
+        const text = typeof promptFile === 'string'
+          ? readFileSync(promptFile === '-' ? 0 : promptFile, 'utf8').trim()
+          : flags.prompt;
+        if (typeof text !== 'string' || !text) throw new BoardUsageError('--prompt or --prompt-file is required');
+        const id = `note-${randomUUID()}`;
+        const [x, y] = [numberFlag(flags, 'x'), numberFlag(flags, 'y')];
+        const data = await update((board) => normalizeDesignBoard({
+          ...board,
+          items: [...board.items, {
+            type: 'note',
+            id,
+            x: x ?? Math.min(0, ...board.items.map((item) => item.x)),
+            y: y ?? Math.min(0, ...board.items.map((item) => item.y)) - NOTE_SIZE.h - 120,
+            ...NOTE_SIZE,
+            text,
+            color: 'yellow',
+          }],
+        }));
+        print(data, `[board] added a note to ${data.path}`);
+        return 0;
+      }
+      case 'write': {
+        const { board, skipped } = parseDesignBoardText(readFileSync(0, 'utf8'));
+        if (skipped > 0) throw new BoardUsageError(`the board has ${skipped} malformed or duplicate entries`);
+        const expected = flags['expected-revision'];
+        const data = await save(board, typeof expected === 'string' ? expected : null);
+        print(data, `[board] wrote ${data.path} (${data.revision})`);
+        return 0;
+      }
+      default:
+        throw new BoardUsageError(`unknown subcommand: ${sub}`);
+    }
+  } catch (error) {
+    console.error(`[board] ${error instanceof Error ? error.message : String(error)}`);
+    if (!(error instanceof BoardUsageError)) return 1;
+    console.error(BOARD_USAGE);
+    return 2;
+  }
+}

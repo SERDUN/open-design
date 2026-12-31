@@ -12,6 +12,7 @@ import { link, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, unli
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import JSZip from 'jszip';
+import { isDesignBoardFileName } from '@open-design/contracts';
 import {
   inferLegacyManifest,
   parsePersistedManifest,
@@ -1742,6 +1743,7 @@ export function kindFor(name) {
   // Editable sketches use a compound extension so they slot into the
   // "sketch" bucket while still being valid JSON on disk.
   if (name.endsWith('.sketch.json')) return 'sketch';
+  if (isDesignBoardFileName(name)) return 'board';
   const ext = path.extname(name).toLowerCase();
   if (ext === '.html' || ext === '.htm') return 'html';
   if (ext === '.svg') return 'sketch';

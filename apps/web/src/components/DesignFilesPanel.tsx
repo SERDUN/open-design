@@ -114,6 +114,7 @@ interface Props {
   onUploadFiles: (files: File[]) => void;
   onPaste: () => void;
   onNewSketch: () => void;
+  onNewBoard?: () => void;
   onOpenBrowser?: () => void;
   onCreateDesignSystem?: () => void;
   onCreateDesignSystemFromProject?: () => void;
@@ -158,6 +159,7 @@ const SECTION_ORDER: FileCategory[] = [
   'document',
   'text',
   'image',
+  'board',
   'sketch',
   'pdf',
   'presentation',
@@ -507,6 +509,7 @@ export function DesignFilesPanel({
   onUploadFiles,
   onPaste,
   onNewSketch,
+  onNewBoard,
   onOpenBrowser,
   onCreateDesignSystem,
   onCreateDesignSystemFromProject,
@@ -1532,6 +1535,21 @@ export function DesignFilesPanel({
             <Icon name="pencil" size={13} />
             <span>{t('designFiles.newSketch')}</span>
           </button>
+          {onNewBoard ? (
+            <button
+              type="button"
+              className="df-empty-cta df-empty-cta-doc"
+              data-testid={beforeFirstListing ? undefined : 'design-files-empty-new-board'}
+              disabled={viewerOnly}
+              onClick={onNewBoard}
+              title={viewerOnly
+                ? t('fileViewer.readonlySharedNoExport')
+                : t('workspace.newBoardDescription')}
+            >
+              <Icon name="artboard" size={13} />
+              <span>{t('designFiles.newBoard')}</span>
+            </button>
+          ) : null}
           {/* `onPaste` is a historical prop name — the action creates
               a new blank Markdown document. */}
           <button
@@ -2277,6 +2295,8 @@ function sectionLabel(category: FileCategory, t: TranslateFn): string {
       return t('designFiles.sectionDocuments');
     case 'image':
       return t('designFiles.sectionImages');
+    case 'board':
+      return t('designFiles.sectionBoards');
     case 'sketch':
       return t('designFiles.sectionSketches');
     case 'binary':
@@ -2398,6 +2418,7 @@ function kindGlyph(kind: ProjectFileKind): string {
   if (kind === 'html') return '⟨⟩';
   if (kind === 'image') return '▣';
   if (kind === 'sketch') return '✎';
+  if (kind === 'board') return '▦';
   if (kind === 'text') return '¶';
   if (kind === 'code') return '{}';
   if (kind === 'pdf') return 'PDF';
@@ -2411,6 +2432,7 @@ function kindLabel(kind: ProjectFileKind, t: TranslateFn): string {
   if (kind === 'html') return t('designFiles.kindHtml');
   if (kind === 'image') return t('designFiles.kindImage');
   if (kind === 'sketch') return t('designFiles.kindSketch');
+  if (kind === 'board') return t('designFiles.kindBoard');
   if (kind === 'text') return t('designFiles.kindText');
   if (kind === 'code') return t('designFiles.kindCode');
   if (kind === 'pdf') return t('designFiles.kindPdf');

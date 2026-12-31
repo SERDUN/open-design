@@ -375,6 +375,7 @@ function kindIconName(kind: ProjectFileKind): IconName {
   if (kind === 'html') return 'file-code';
   if (kind === 'image') return 'image';
   if (kind === 'sketch') return 'pencil';
+  if (kind === 'board') return 'artboard';
   if (kind === 'code') return 'file-code';
   return 'file';
 }
@@ -383,6 +384,7 @@ function kindLabel(kind: ProjectFileKind, t: TranslateFn): string {
   if (kind === 'html') return t('designFiles.kindHtml');
   if (kind === 'image') return t('designFiles.kindImage');
   if (kind === 'sketch') return t('designFiles.kindSketch');
+  if (kind === 'board') return t('designFiles.kindBoard');
   if (kind === 'text') return t('designFiles.kindText');
   if (kind === 'code') return t('designFiles.kindCode');
   if (kind === 'pdf') return t('designFiles.kindPdf');

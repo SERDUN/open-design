@@ -7,6 +7,7 @@ export type ProjectFileKind =
   | 'video'
   | 'audio'
   | 'sketch'
+  | 'board'
   | 'text'
   | 'code'
   | 'pdf'

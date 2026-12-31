@@ -133,6 +133,7 @@ import {
 import { auditDesignSystemPackage } from '../../tools-connectors-cli.js';
 import { parseOrchestratorWorkspace } from '../../workspace-contract.js';
 import { registerProjectConversationRoutes } from './conversations.js';
+import { registerProjectBoardRoutes, renamePageOnBoards } from './boards.js';
 import { workspaceProjectGroupCountProperties } from './analytics.js';
 import type { ProjectCommentWorkspaceContextResolution } from './comments.js';
 import {
@@ -7785,6 +7786,34 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
     }
   });
 
+  const boardFiles = {
+    list: (project: any) => listFiles(PROJECTS_DIR, project.id, { metadata: project.metadata }),
+    read: (project: any, name: string) => readProjectFile(PROJECTS_DIR, project.id, name, project.metadata),
+    write: (project: any, name: string, content: string) =>
+      writeProjectFile(PROJECTS_DIR, project.id, name, Buffer.from(content, 'utf8'), {}, project.metadata),
+  };
+  registerProjectBoardRoutes(app, {
+    publicFileMutations: ctx.publicFileMutations,
+    sendApiError,
+    getProject: (projectId) => {
+      const project = getProject(db, projectId);
+      return project?.metadata?.teamMirrorRevokedAt ? null : project;
+    },
+    authorizeRead: (req, res, projectId) => authorizeProjectRequest(req, res, projectId, { mode: 'read' }),
+    authorizeWrite: (req, res, projectId) => enforceWorkspaceProjectMutation(
+      req,
+      res,
+      sendApiError,
+      getWorkspaceProject,
+      getWorkspaceProjectByProjectId,
+      db,
+      projectId,
+      'writeFiles',
+    ),
+    sanitizePath,
+    files: boardFiles,
+  });
+
   // Two ways to upload: multipart for binary files (images), and JSON
   // {name, content, encoding} for sketches and pasted text. The frontend
   // uses both depending on the file source.
@@ -8093,6 +8122,10 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
         renameWorkspaceArtifactPath(db, projectId, result.oldName, result.newName);
       } catch (error) {
         console.warn('[chat-artifacts] rename bookkeeping failed', error);
+      }
+      if (/\.html?$/i.test(result.oldName)) {
+        await renamePageOnBoards(boardFiles, project, result.oldName, result.newName)
+          .catch((error) => console.warn('[boards] rename bookkeeping failed', error));
       }
       /** @type {import('@open-design/contracts').RenameProjectFileResponse} */
       const body = result;

@@ -50,6 +50,8 @@ export interface LauncherContext {
   createPage?: () => void;
   /** Create a new sketch in the current Design Files directory. */
   createSketch?: () => void;
+  /** Create a design board holding the project's pages. */
+  createBoard?: () => void;
   /** Create a new Markdown document in the current Design Files directory. */
   createDocument?: () => void;
   /** Open the Design Files upload picker. */
@@ -121,6 +123,17 @@ export function buildLauncherActions(ctx: LauncherContext): LauncherAction[] {
       // id to thread through openTab here.
       run: (runCtx) => {
         runCtx.createBrowser?.();
+      },
+    });
+  }
+  if (ctx.createBoard) {
+    actions.push({
+      id: 'new-board',
+      iconName: 'artboard',
+      labelKey: 'designFiles.newBoard',
+      descriptionKey: 'workspace.newBoardDescription',
+      run: (runCtx) => {
+        runCtx.createBoard?.();
       },
     });
   }

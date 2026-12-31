@@ -91,6 +91,7 @@ import {
   strategyTaskRunIndex,
 } from '../runtime/strategy-question-continuation';
 import { acknowledgeProjectCompletion, useProjectRunSummaries } from '../hooks/useProjectRunStatuses';
+import { isDesignBoardFileName } from '@open-design/contracts';
 import {
   eventsEndedByAskingUser,
   isTodoWriteToolName,
@@ -5249,6 +5250,15 @@ export function ProjectView({
     setOpenRequest({ name, nonce: Date.now() });
   }, []);
 
+  // On a design board the agent's pages show up in place, next to the page the
+  // person asked about. Opening them as tabs would take the board away, so an
+  // open that nobody clicked for is skipped while a board is in front.
+  const boardInFrontRef = useRef(false);
+  boardInFrontRef.current = isDesignBoardFileName(openTabsState.active ?? '');
+  const autoOpenFile = useCallback((name: string) => {
+    if (!boardInFrontRef.current) requestOpenFile(name);
+  }, [requestOpenFile]);
+
   /**
    * Open a finished turn's artifacts together, with `focused` selected.
    *
@@ -5265,7 +5275,7 @@ export function ProjectView({
    */
   const requestOpenTurnArtifacts = useCallback(
     (names: readonly string[], focused: string) => {
-      if (!focused) return;
+      if (!focused || boardInFrontRef.current) return;
       lastHostRequestedOpenRef.current = focused;
       // The batch is the complete, ordered tab list — `focused` included, so
       // the tab strip keeps file-list order instead of pushing the selected
@@ -7498,7 +7508,7 @@ export function ProjectView({
               if (recoveredExistingArtifact) {
                 artifactPersistenceSucceeded = true;
                 savedArtifactRef.current = recoveredExistingArtifact.name;
-                requestOpenFile(recoveredExistingArtifact.name);
+                autoOpenFile(recoveredExistingArtifact.name);
               } else {
                 savedArtifactRef.current = null;
                 const persistence = await persistArtifact(
@@ -8032,7 +8042,7 @@ export function ProjectView({
                   if (recoveredExistingArtifact) {
                     artifactPersistenceSucceeded = true;
                     savedArtifactRef.current = recoveredExistingArtifact.name;
-                    requestOpenFile(recoveredExistingArtifact.name);
+                    autoOpenFile(recoveredExistingArtifact.name);
                   } else {
                     savedArtifactRef.current = null;
                     const persistence = await persistArtifact(
@@ -8209,7 +8219,7 @@ export function ProjectView({
                       );
                     if (recoveredExistingArtifact) {
                       savedArtifactRef.current = recoveredExistingArtifact.name;
-                      requestOpenFile(recoveredExistingArtifact.name);
+                      autoOpenFile(recoveredExistingArtifact.name);
                     } else {
                       savedArtifactRef.current = null;
                       await persistArtifact(
@@ -8239,7 +8249,7 @@ export function ProjectView({
                       ...autoOpenArtifactOptions,
                       preTurnFileNames: beforeFileNames,
                     });
-                    if (producedArtifactToOpen) requestOpenFile(producedArtifactToOpen);
+                    if (producedArtifactToOpen) autoOpenFile(producedArtifactToOpen);
                     if (latestRunStatus?.status === 'succeeded') setError(null);
                     if (
                       shouldPublishRunFinishedEvent
@@ -8609,7 +8619,7 @@ export function ProjectView({
     findDetachedManualFileWrites,
     readProjectHtml,
     persistArtifact,
-    requestOpenFile,
+    autoOpenFile,
     requestOpenTurnArtifacts,
     onProjectsRefresh,
     scheduleProjectTimeout,
@@ -8751,7 +8761,7 @@ export function ProjectView({
           if (!recoveryTargetIsCurrent()) return;
           if (recoveredExistingArtifact) {
             savedArtifactRef.current = recoveredExistingArtifact.name;
-            if (shouldOpenRecoveredArtifact()) requestOpenFile(recoveredExistingArtifact.name);
+            if (shouldOpenRecoveredArtifact()) autoOpenFile(recoveredExistingArtifact.name);
           } else {
             savedArtifactRef.current = null;
             await persistArtifact(
@@ -8798,7 +8808,7 @@ export function ProjectView({
             preTurnFileNames: beforeFileNames,
           });
           if (producedArtifactToOpen && shouldOpenRecoveredArtifact()) {
-            requestOpenFile(producedArtifactToOpen);
+            autoOpenFile(producedArtifactToOpen);
           }
           // This message's persisted runStatus was already terminal (a
           // precondition of hasRecoverableArtifactMessage); when it has no
@@ -8876,7 +8886,7 @@ export function ProjectView({
     artifactFromStandaloneHtml,
     refreshProjectFiles,
     persistArtifact,
-    requestOpenFile,
+    autoOpenFile,
     updateMessageById,
     auditDesignSystemWorkspaceAfterRun,
     scheduleConversationMessageRefresh,
@@ -10115,7 +10125,7 @@ export function ProjectView({
               // agent 的明示优先于本轮后续的启发式排序:它比 rank/mtime 更知道
               // 哪个才是交付物。置位之后,尾随的配套文件写入不会再抢走焦点。
               completionSelectedAutoOpen = true;
-              requestOpenFile(decision.fileName);
+              autoOpenFile(decision.fileName);
             }
           }).catch(() => {
             // 后台读文件列表失败不具权威性 —— 保持现状,等下一个事件。
@@ -10126,7 +10136,7 @@ export function ProjectView({
           void refreshLiveArtifacts().then(() => {
             if (ev.action !== 'deleted' && !userTookOverPreviewRef.current) {
               completionSelectedAutoOpen = true;
-              requestOpenFile(liveArtifactTabId(ev.artifactId));
+              autoOpenFile(liveArtifactTabId(ev.artifactId));
             }
           });
           onProjectsRefresh();
@@ -10179,7 +10189,7 @@ export function ProjectView({
                 && immediateFileName
                 && immediateArtifact === immediateFileName
               ) {
-                requestOpenFile(immediateFileName);
+                autoOpenFile(immediateFileName);
               }
               // Refresh first so FileWorkspace's file list (and the tab
               // body) sees the new content before we ask it to focus.
@@ -10229,7 +10239,7 @@ export function ProjectView({
                   && decision.shouldOpen
                   && decision.fileName
                 ) {
-                  requestOpenFile(decision.fileName);
+                  autoOpenFile(decision.fileName);
                 }
               }).catch(() => {
                 // A failed background read is non-authoritative. Keep the
@@ -10533,7 +10543,7 @@ export function ProjectView({
                   artifactPersistenceSucceeded = true;
                   savedArtifactRef.current = sameTurnWrite.name;
                   completionSelectedAutoOpen = true;
-                  if (shouldOpenCompletedArtifact()) requestOpenFile(sameTurnWrite.name);
+                  if (shouldOpenCompletedArtifact()) autoOpenFile(sameTurnWrite.name);
                 } else {
                   const persistence = await persistArtifact(artifactToPersist, nextFiles, finalText, {
                     shouldOpen: shouldOpenCompletedArtifact,
@@ -12245,6 +12255,24 @@ export function ProjectView({
     handleSend,
     messagesInitialized,
   ]);
+
+  // A design-board task is about whole pages. It must not travel as a comment
+  // attachment: that carries a "change only this element" scope, which would
+  // forbid creating variants as new files.
+  const handleSendDesignBoardTask = useCallback(
+    async (prompt: string, filePaths: string[]): Promise<boolean> => {
+      if (currentConversationQueueDisabled) return false;
+      setWorkspaceFocused(false);
+      const attachments = filePaths.map((path, order): ChatAttachment => ({
+        path,
+        name: path.split('/').pop() || path,
+        kind: 'file',
+        order,
+      }));
+      return Boolean(await handleSend(prompt, attachments, [], { queueOnly: true, entryFrom: 'comment' }));
+    },
+    [handleSend, currentConversationQueueDisabled],
+  );
 
   const handleSendBoardCommentAttachments = useCallback(
     async (
@@ -15290,6 +15318,7 @@ export function ProjectView({
           onRemovePreviewComment={removePreviewComment}
           onReorderPreviewComment={reorderPreviewComment}
           onSendBoardCommentAttachments={handleSendBoardCommentAttachments}
+          onSendDesignBoardTask={handleSendDesignBoardTask}
           onBrandExtractionStopRequest={projectIsProgrammaticBrandExtraction ? handleStop : undefined}
           onRequestBrowserUsePrompt={handleBrowserUsePrompt}
           onPluginFolderAgentAction={handlePluginFolderAgentAction}

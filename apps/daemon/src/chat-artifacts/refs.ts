@@ -24,7 +24,7 @@ import {
 import type { ChatArtifactRef, ChatArtifactRefState } from './types.js';
 
 const PROJECT_FILE_KINDS: ReadonlySet<string> = new Set<ProjectFileKind>([
-  'html', 'image', 'video', 'audio', 'sketch', 'text', 'code',
+  'html', 'image', 'video', 'audio', 'sketch', 'board', 'text', 'code',
   'pdf', 'document', 'presentation', 'spreadsheet', 'binary',
 ]);
 

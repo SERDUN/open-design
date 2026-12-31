@@ -1212,7 +1212,7 @@ async function brandExtractionProducedFiles(
     if (!file || file.type === 'dir') return false;
     const name = String(file.name ?? file.path ?? '');
     if (!name || name.startsWith('.') || name.includes('/.')) return false;
-    return !name.toLowerCase().endsWith('.sketch.json');
+    return !/\.(?:sketch|board)\.json$/i.test(name);
   });
   if (visible.length > 0) return visible;
   const filePath = path.join(resolveProjectDir(projectsRoot, projectId, metadata), BRAND_KIT_FILE);

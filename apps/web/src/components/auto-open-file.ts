@@ -240,7 +240,7 @@ const TURN_END_MTIME_GRACE_MS = 60_000;
 // Mirrors isImplicitProducedFileCandidate in src/produced-files.ts: sketches
 // change during a run because the USER draws, not because the agent wrote.
 function isUserSketchFile(file: CandidateFile): boolean {
-  return (file.path ?? file.name).toLowerCase().endsWith('.sketch.json');
+  return /\.(?:sketch|board)\.json$/i.test(file.path ?? file.name);
 }
 
 // Turn-end auto-open selection: the produced (newly created) files plus any

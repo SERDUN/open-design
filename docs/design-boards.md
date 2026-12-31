@@ -1,0 +1,24 @@
+# Design boards
+
+A design board is a `*.board.json` file in a project. It shows the project's
+HTML pages side by side on one canvas. The board stores layout only: positions,
+sizes, device frames, notes, groups and arrows. Pages stay ordinary project
+files, so editing a page never changes the board.
+
+- Rules shared by the daemon, CLI and web app: `packages/contracts/src/api/boards.ts`
+- HTTP routes: `apps/daemon/src/routes/project/boards.ts`
+- CLI: `od board --help` (`apps/daemon/src/board-cli.ts`)
+- Canvas: `apps/web/src/components/design-board/`
+
+## Behaviour worth knowing
+
+- **Saving is compare-and-write.** `PUT /api/projects/:id/board` takes the
+  revision the edit was based on and answers `409` when the file has moved on.
+  The canvas and the CLI then merge and retry, so parallel edits both survive.
+  Undo takes back one change on top of the current board.
+- **New pages join by themselves** unless `autoAdd` is off. A page removed from
+  the board is listed in `hiddenFiles` and stays off until it is added by hand.
+- **Variants** are named `<page>-variant-<n>.html` and are placed under their page.
+- **At most 12 pages run at once.** On a larger board the rest are shown as pictures.
+- **Tasks for the agent** carry the page as a file attachment, not as a preview
+  comment. Comments limit the agent to one element, which would forbid variants.

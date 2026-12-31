@@ -6,6 +6,7 @@ import { runDaemonCliStartup, startDaemonRuntime } from './daemon-startup.js';
 import { runLiveArtifactsMcpServer } from './mcp-live-artifacts-server.js';
 import { runArtifactsCli } from './artifacts-cli.js';
 import { runResource } from './resource-cli.js';
+import { BOARD_BOOLEAN_FLAGS, BOARD_STRING_FLAGS, BOARD_USAGE, runBoardCommand } from './board-cli.js';
 import { runProjectHandoff } from './handoff-cli.js';
 import { runConnectorsToolCli } from './tools-connectors-cli.js';
 import { runDesignSystemsToolCli } from './tools-design-systems-cli.js';
@@ -431,6 +432,7 @@ const SUBCOMMAND_MAP = {
   memory: runMemory,
   run: runRun,
   files: runFiles,
+  board: runBoard,
   templates: runTemplates,
   conversation: runConversation,
   chat: runChat,
@@ -1175,6 +1177,9 @@ function printRootHelp() {
   console.log(`Usage:
   od [--port <n>] [--host <addr>] [--no-open]
       Start the local daemon and open the web UI.
+
+  od board <list|read|create|add|remove|connect|note|write> <projectId> [options]
+      Arrange a project's pages on a design board.
 
   od tools live-artifacts <create|list|update|refresh> [options]
       Manage live artifacts through daemon wrapper commands.
@@ -9174,6 +9179,20 @@ function parseProjectFileVersionSourceFlag(raw) {
   if (raw === 'ai' || raw === 'manual' || raw === 'restore') return raw;
   console.error(`Invalid --source "${String(raw)}". Expected one of: ai, manual, restore.`);
   process.exit(2);
+}
+
+async function runBoard(args) {
+  if (args.length === 0 || args[0] === 'help' || args.includes('--help') || args.includes('-h')) {
+    console.log(BOARD_USAGE);
+    process.exit(args.length === 0 ? 2 : 0);
+  }
+  const flags = parseFlags(args, { string: BOARD_STRING_FLAGS, boolean: BOARD_BOOLEAN_FLAGS });
+  process.exitCode = await runBoardCommand({
+    positionals: positionalArgs(args, BOARD_STRING_FLAGS),
+    flags,
+    baseUrl: (await projectDaemonUrl(flags)).replace(/\/$/, ''),
+    headers: workspaceHeadersFromExplicitFlags(flags) ?? {},
+  });
 }
 
 async function runFiles(args) {
