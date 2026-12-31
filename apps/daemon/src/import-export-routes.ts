@@ -173,7 +173,7 @@ export function registerImportRoutes(app: Express, ctx: RegisterImportRoutesDeps
             createdAt: now,
             updatedAt: now,
           });
-          setTabs(db, id, [imported.entryFile], imported.entryFile);
+          setTabs(db, id, [imported.openFile], imported.openFile);
           bindCreatedProjectToWorkspace(
             (input) => ensureWorkspaceProject(db, input),
             createWorkspace.context,
@@ -185,7 +185,8 @@ export function registerImportRoutes(app: Express, ctx: RegisterImportRoutesDeps
         res.json({
           project,
           conversationId: cid,
-          entryFile: imported.entryFile,
+          // The client opens this one.
+          entryFile: imported.openFile,
           files: imported.files,
         });
       } catch (err: any) {

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import {
   DESIGN_BOARD_FILE_SUFFIX,
   DESIGN_BOARD_FRAMES,
@@ -40,6 +41,8 @@ export const BOARD_USAGE = `Usage:
   od board page    <projectId> <board> <add|remove> <name>
   od board page    <projectId> <board> rename <name> <new name>
   od board move    <projectId> <board> <page.html> --page <name>
+  od board import  <canvas.zip>
+                     A new project from an exported Claude Design canvas.
   od board write   <projectId> <board> [--expected-revision <revision>] < board.json
 
 add, note and shape take --page <name> on a board with pages; without it they use
@@ -118,7 +121,7 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
   async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
     const response = await fetch(url, {
       ...init,
-      headers: { ...headers, ...(init.body ? { 'content-type': 'application/json' } : {}) },
+      headers: { ...headers, ...(typeof init.body === 'string' ? { 'content-type': 'application/json' } : {}) },
     });
     const text = await response.text();
     if (response.ok) return JSON.parse(text) as T;
@@ -137,7 +140,17 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
   };
 
   try {
-    if (!sub || !projectId) throw new BoardUsageError('a subcommand and a project id are required');
+    if (!sub || !projectId) throw new BoardUsageError('a subcommand and a project id (or a file to import) are required');
+    if (sub === 'import') {
+      const file = projectId;
+      const form = new FormData();
+      form.append('file', new Blob([readFileSync(file)]), basename(file));
+      const data = await request<{ project: { id: string }; entryFile: string }>(
+        `${baseUrl}/api/import/claude-design`, { method: 'POST', body: form },
+      );
+      print(data, `[board] imported ${file} as project ${data.project.id}; open ${data.entryFile}`);
+      return 0;
+    }
     if (sub === 'list') {
       const data = await request<DesignBoardsResponse>(`${api}/boards`);
       print(data, data.boards

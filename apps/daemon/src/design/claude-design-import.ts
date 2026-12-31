@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { validateProjectPath } from '../projects.js';
+import { importClaudeCanvas, type ImportedFile } from './claude-canvas-import.js';
 
 const EOCD_SIG = 0x06054b50;
 const CENTRAL_SIG = 0x02014b50;
@@ -20,12 +21,10 @@ type ZipEntry = {
   isDirectory: boolean;
 };
 
-type ImportedFile = { path: string; body: Buffer };
-
 export async function importClaudeDesignZip(zipPath: string, projectDir: string) {
   const zip = await readFile(zipPath);
   const entries = readCentralDirectory(zip);
-  const files: ImportedFile[] = [];
+  let files: ImportedFile[] = [];
   let totalBytes = 0;
 
   for (const entry of entries) {
@@ -54,7 +53,9 @@ export async function importClaudeDesignZip(zipPath: string, projectDir: string)
   }
 
   if (files.length === 0) throw new Error('zip contains no files');
-  const entryFile = chooseEntryFile(files.map((f) => f.path));
+  const canvas = importClaudeCanvas(files);
+  if (canvas) files = canvas.files;
+  const entryFile = canvas?.entryPage ?? chooseEntryFile(files.map((f) => f.path));
   if (!entryFile) throw new Error('zip does not contain an HTML file');
 
   const dirCreates = new Map<string, Promise<string | undefined>>();
@@ -76,6 +77,8 @@ export async function importClaudeDesignZip(zipPath: string, projectDir: string)
 
   return {
     entryFile,
+    /** What to open first: the board of an imported canvas, else the main page. */
+    openFile: canvas?.boardFile ?? entryFile,
     files: files.map((f) => f.path),
   };
 }

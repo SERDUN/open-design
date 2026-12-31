@@ -40,6 +40,13 @@ files, so editing a page never changes the board.
   second one is added; from then on every item has a `page`. New files join the
   page of their variant source or folder neighbours, else the first page. A
   screen is on one page at a time. Export covers the open page.
+- **Import.** Importing a ZIP of a Claude Design canvas ("New project" → import,
+  or `od board import`) makes a board: artboards, pages, titles, notes,
+  rectangles, ovals, lines and sections. Pens, pictures and link cards placed
+  directly on the canvas are left out. Artboards stay `.dc.html` component pages
+  and run on `support.js`, a small runtime written next to them when the ZIP has
+  none (`apps/daemon/src/design/dc-page-runtime.ts`). It covers holes, `sc-if`,
+  `sc-for`, `dc-import`, events and state, but not `x-import`.
 - **Drawing.** Rectangles, ellipses, lines and text (R, O, L, T; Shift keeps
   them even). On the canvas they are `shape` items of the board. While a page is
   being edited the same tools add ordinary elements to that page: absolutely
