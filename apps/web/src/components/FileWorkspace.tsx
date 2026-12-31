@@ -1712,6 +1712,15 @@ export function FileWorkspace({
     [files],
   );
 
+  // The board behind the pinned Board tab. Any further boards are ordinary tabs.
+  const homeBoard = useMemo(() => {
+    const names = visibleFiles.flatMap((file) => (isDesignBoardFileName(file.name) ? [file.name] : [])).sort();
+    return names.find((name) => name === 'main.board.json') ?? names[0] ?? null;
+  }, [visibleFiles]);
+  const [boardFocus, setBoardFocus] = useState<string | null>(null);
+  const clearBoardFocus = useCallback(() => setBoardFocus(null), []);
+  const boardOpeningRef = useRef(false);
+
   // What the Design Files building preview shows while a run is in flight:
   // what the run is doing right now, and the steps behind it. Recomputed per
   // streamed event by design — a tool call landing IS the update the pane is
@@ -2829,9 +2838,9 @@ export function FileWorkspace({
     }
   }
 
-  async function createDesignBoard() {
+  async function createDesignBoard(dir = uploadDir) {
     const taken = new Set(files.map((file) => file.name.toLowerCase()));
-    const prefix = uploadDir ? `${uploadDir}/` : '';
+    const prefix = dir ? `${dir}/` : '';
     let target = `${prefix}main.board.json`;
     for (let index = 2; taken.has(target.toLowerCase()); index += 1) target = `${prefix}main-${index}.board.json`;
     try {
@@ -2849,6 +2858,23 @@ export function FileWorkspace({
       openFile(saved.file.name, { forcePersist: true });
     } catch {
       setLauncherToast({ message: t('board.createFailed'), tone: 'error' });
+    }
+  }
+
+  /** The project's board, made on first use, with this page in view. */
+  async function openHomeBoard(page?: string) {
+    if (boardOpeningRef.current) return;
+    setBoardFocus(page ?? null);
+    if (homeBoard) {
+      openFile(homeBoard, { forcePersist: true });
+      return;
+    }
+    if (viewerOnly) return;
+    boardOpeningRef.current = true;
+    try {
+      await createDesignBoard('');
+    } finally {
+      boardOpeningRef.current = false;
     }
   }
 
@@ -3543,6 +3569,7 @@ export function FileWorkspace({
     [slideNavRequest, activeViewerFile?.name, slideNavDeliverableNonce],
   );
   const stableOpenFileReplacing = useStableHandler(openFileReplacing);
+  const stableShowOnBoard = useStableHandler((name: string) => void openHomeBoard(name));
   const renderFileViewer = (file: ProjectFile, workspaceActive: boolean) => (
     <FileViewer
       projectId={projectId}
@@ -3574,6 +3601,7 @@ export function FileWorkspace({
       shareLoginReturn={workspaceActive ? shareLoginReturn : null}
       onShareLoginReturnChange={workspaceActive ? onShareLoginReturnChange : undefined}
       onOpenFileReplacing={stableOpenFileReplacing}
+      onShowOnBoard={homeBoard || !viewerOnly ? stableShowOnBoard : undefined}
       commentPortalId={workspaceActive ? commentPortalId : undefined}
       onCommentModeChange={workspaceActive ? onCommentModeChange : undefined}
       shareRequest={
@@ -3725,20 +3753,22 @@ export function FileWorkspace({
     () =>
       orderedWorkspaceTabs.filter((entry) => {
         if (entry.kind === 'browser') return true;
+        if (entry.name === homeBoard) return false; // it has the pinned Board tab
         return isPrimaryWorkspaceTab(entry.name, visibleFiles, liveArtifactEntries, sketches);
       }),
-    [liveArtifactEntries, orderedWorkspaceTabs, sketches, visibleFiles],
+    [homeBoard, liveArtifactEntries, orderedWorkspaceTabs, sketches, visibleFiles],
   );
 
   const workspaceTabIds = useMemo(() => {
     const ids: string[] = [];
     if (designSystemProject) ids.push(DESIGN_SYSTEM_TAB);
     ids.push(DESIGN_FILES_TAB);
+    if (homeBoard) ids.push(homeBoard);
     for (const entry of visibleOrderedWorkspaceTabs) {
       ids.push(entry.kind === 'browser' ? entry.browserTab.id : entry.name);
     }
     return ids;
-  }, [designSystemProject, visibleOrderedWorkspaceTabs]);
+  }, [designSystemProject, homeBoard, visibleOrderedWorkspaceTabs]);
 
   // Per-tab handler sets with stable identities. Tab is memoized; the inline
   // closures the strip map used to create handed every Tab fresh props on
@@ -4206,6 +4236,23 @@ export function FileWorkspace({
             </span>
             <span className="ws-tab-label">{designFilesTabLabel}</span>
           </button>
+          {!initialMaterializationPending && (homeBoard || !viewerOnly) ? (
+            <button
+              type="button"
+              className={`ws-tab design-files-tab ${homeBoard && activeTab === homeBoard ? 'active' : ''}`}
+              role="tab"
+              aria-selected={homeBoard !== null && activeTab === homeBoard}
+              tabIndex={0}
+              data-testid="design-board-tab"
+              onClick={() => void openHomeBoard()}
+              title={t('workspace.newBoardDescription')}
+            >
+              <span className="tab-icon" aria-hidden>
+                <Icon name="artboard" size={14} />
+              </span>
+              <span className="ws-tab-label">{t('designFiles.kindBoard')}</span>
+            </button>
+          ) : null}
           {!initialMaterializationPending ? visibleOrderedWorkspaceTabs.map((entry) => {
             if (entry.kind === 'browser') {
               const browserTab = entry.browserTab;
@@ -4646,6 +4693,8 @@ export function FileWorkspace({
             onSendComments={commentSendDisabled ? undefined : onSendBoardCommentAttachments}
             onOpenFile={openFile}
             onRefreshFiles={onRefreshFiles}
+            focusFile={boardFocus}
+            onFocused={clearBoardFocus}
           />
         ) : isActiveSketch && activeFile ? (
           activeSketch?.loaded ? (

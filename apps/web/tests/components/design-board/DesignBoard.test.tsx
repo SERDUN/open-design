@@ -101,6 +101,15 @@ describe('DesignBoard', () => {
     expect(saveDesignBoard).not.toHaveBeenCalled();
   });
 
+  it('shows the page someone came from, and brings it back if it was taken off', async () => {
+    const start = addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']);
+    stubBoard({ ...start, items: start.items.filter((item) => item.type !== 'screen' || item.file !== 'b.html'), hiddenFiles: ['b.html'] });
+    const onFocused = vi.fn();
+    const { container } = renderBoard({ focusFile: 'b.html', onFocused });
+    await waitFor(() => expect(onFocused).toHaveBeenCalled());
+    expect(container.querySelector('[data-board-item][data-file="b.html"]')).toBeTruthy();
+  });
+
   it('duplicates a page of the board in one step that one undo takes back for good', async () => {
     const start = addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']);
     const background = { type: 'shape' as const, id: 'bg', x: -50, y: -50, w: 5000, h: 2000, shape: 'rectangle' as const, color: 'gray' as const, text: '', textSize: 32 };

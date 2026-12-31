@@ -2808,7 +2808,31 @@ describe('FileWorkspace launcher tab creation', () => {
     expect(screen.getByTestId('design-files-tab')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('design-files-empty')).toBeTruthy();
     expect(screen.queryByText(/Open a file from/i)).toBeNull();
-    expect(renderedTabLabels()).toEqual(['Design Files']);
+    expect(renderedTabLabels()).toEqual(['Design Files', 'Board']);
+  });
+
+  it('keeps the first board under the pinned Board tab and the rest as their own', () => {
+    const { rerender } = render(<div />);
+    const show = (files: ProjectFile[], viewerOnly: boolean) => rerender(
+      <FileWorkspace
+        projectId="project-1"
+        projectKind="prototype"
+        files={files}
+        liveArtifacts={[]}
+        onRefreshFiles={vi.fn()}
+        isDeck={false}
+        viewerOnly={viewerOnly}
+        tabsState={{ tabs: ['main.board.json', 'other.board.json'], active: null }}
+        onTabsStateChange={vi.fn()}
+      />,
+    );
+    const board = (name: string): ProjectFile => ({ name, path: name, type: 'file', size: 1, mtime: 1, kind: 'board', mime: 'application/json' });
+    show([board('other.board.json'), board('main.board.json')], false);
+    // The last one is the filter inside Design Files.
+    expect(renderedTabLabels()).toEqual(['Design Files', 'Board', 'other.board.json', 'Boards2']);
+    // A viewer cannot make a board, so without one there is nothing to open.
+    show([], true);
+    expect(screen.queryByTestId('design-board-tab')).toBeNull();
   });
 
   it('hides terminal creation while keeping browser creation available', () => {
@@ -2872,6 +2896,7 @@ describe('FileWorkspace launcher tab creation', () => {
     // the rendered tab list rather than a dropdown trigger sitting outside it.
     expect(renderedTabLabels()).toEqual([
       'Design Files',
+      'Board',
       'Browser',
       'New Terminal',
       'Side chat',

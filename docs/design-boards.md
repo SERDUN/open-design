@@ -17,6 +17,10 @@ files, so editing a page never changes the board.
   revision the edit was based on and answers `409` when the file has moved on.
   The canvas and the CLI then merge and retry, so parallel edits both survive.
   Undo takes back one change on top of the current board.
+- **Where it is.** The Board tab next to Design Files opens `main.board.json`, or
+  the project's first other board, and makes one with every page on first use.
+  In a page's preview, Board is the third view next to Preview and Source and
+  opens the board at that page.
 - **New pages join by themselves** unless `autoAdd` is off. A page removed from
   the board is listed in `hiddenFiles` and stays off until it is added by hand.
 - **Variants** are named `<page>-variant-<n>.html` and are placed under their page.

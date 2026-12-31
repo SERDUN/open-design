@@ -124,12 +124,16 @@ export interface DesignBoardProps {
   onSendComments?: ((attachments: ChatCommentAttachment[]) => Promise<{ status: string }> | { status: string }) | undefined;
   onOpenFile: (name: string) => void;
   onRefreshFiles: () => Promise<unknown> | unknown;
+  /** A project page to bring into view, once. */
+  focusFile?: string | null;
+  onFocused?: () => void;
 }
 
 const NO_COMMENTS: readonly PreviewComment[] = [];
 const MAX_LIVE_SCREENS = 12;
 /** Keep in step with `.sidebar` in the stylesheet. */
 const EDITOR_WIDTH = 330;
+const ACTION_BAR_HEIGHT = 140;
 const VARIANT_COUNT = 3;
 const DRAG_THRESHOLD_PX = 3;
 const SNAP_PX = 6;
@@ -370,6 +374,7 @@ const HandIcon = () => (
 export function DesignBoard({
   projectId, file, files, readOnly, workspaceContext, onSendTask, comments = NO_COMMENTS,
   onSaveComment, onRemoveComment, onSendComments, onOpenFile, onRefreshFiles,
+  focusFile = null, onFocused,
 }: DesignBoardProps) {
   const t = useT();
   const path = file.name;
@@ -943,6 +948,27 @@ export function DesignBoard({
     current && zoomAt(current, { x: size.w / 2, y: size.h / 2 }, current.zoom * factor)
   ));
   const fit = () => stored && setViewport(fitViewport(boardRect(stored), size));
+
+  // Someone came here from a page: show that page.
+  useEffect(() => {
+    if (!focusFile || !whole || !stored || size.w === 0) return;
+    const screen = whole.items.find((item): item is DesignBoardScreen => item.type === 'screen' && item.file === focusFile);
+    if (!screen) {
+      // It was taken off the board earlier; asking for it brings it back.
+      if (readOnly || !pageByName.has(focusFile)) onFocused?.();
+      else commit((current) => addDesignBoardScreen(current, focusFile));
+      return;
+    }
+    if (pageId && screen.page !== pageId) {
+      openPage(screen.page!);
+      return;
+    }
+    fittedKeyRef.current = storageKey;
+    setSelection(new Set([screen.id]));
+    // The bar for the selected page covers the bottom of the canvas.
+    setViewport(fitViewport(outerRect(screen), { w: size.w, h: Math.max(size.h - ACTION_BAR_HEIGHT, size.h / 2) }, 40));
+    onFocused?.();
+  }, [focusFile, whole, stored, size, pageId, storageKey, readOnly, pageByName, commit, onFocused]);
 
   // A page deleted from the project, or taken off the board, has no editor.
   useEffect(() => {

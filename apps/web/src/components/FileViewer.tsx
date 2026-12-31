@@ -1792,6 +1792,8 @@ interface Props {
   // atomic tab-state update. The React module pointer uses this to jump to the
   // HTML entry that renders a module and drop the dead-end module tab.
   onOpenFileReplacing?: (openName: string, closeName: string) => void;
+  /** Switches from this page to the project's board, with the page in view. */
+  onShowOnBoard?: ((fileName: string) => void) | undefined;
   commentPortalId?: string;
   onCommentModeChange?: (active: boolean) => void;
   /** Only a fresh authorized active-share GET may witness a copy-only public link. */
@@ -1899,6 +1901,7 @@ export const FileViewer = memo(function FileViewer({
   onFileWritten,
   onBrandExtractionStopRequest,
   onOpenFileReplacing,
+  onShowOnBoard,
   commentPortalId,
   onCommentModeChange,
   onObservedPublicShareLink,
@@ -2016,6 +2019,7 @@ export const FileViewer = memo(function FileViewer({
         onFileSaved={onFileSaved}
         onBrandExtractionStopRequest={onBrandExtractionStopRequest}
         onOpenFileReplacing={onOpenFileReplacing}
+        onShowOnBoard={onShowOnBoard}
         commentPortalId={commentPortalId}
         onCommentModeChange={onCommentModeChange}
         shareRequest={shareRequest}
@@ -7304,6 +7308,7 @@ function HtmlViewer({
   onFileSaved,
   onBrandExtractionStopRequest,
   onOpenFileReplacing,
+  onShowOnBoard,
   commentPortalId,
   onCommentModeChange,
   onObservedPublicShareLink,
@@ -7357,6 +7362,7 @@ function HtmlViewer({
   onFileSaved?: () => Promise<void> | void;
   onBrandExtractionStopRequest?: () => void;
   onOpenFileReplacing?: (openName: string, closeName: string) => void;
+  onShowOnBoard?: ((fileName: string) => void) | undefined;
   commentPortalId?: string;
   onCommentModeChange?: (active: boolean) => void;
   shareRequest?: { nonce: number; anchorId?: string } | null;
@@ -17379,6 +17385,21 @@ function HtmlViewer({
                 <span className="viewer-tab-label">{label}</span>
               </button>
             ))}
+            {onShowOnBoard ? (
+              <button
+                type="button"
+                role="tab"
+                className="viewer-tab"
+                aria-label={t('designFiles.kindBoard')}
+                aria-selected={false}
+                data-testid="viewer-show-on-board"
+                title={t('workspace.newBoardDescription')}
+                onClick={() => onShowOnBoard(file.name)}
+              >
+                <Icon name="artboard" size={14} className="viewer-tab-icon" />
+                <span className="viewer-tab-label">{t('designFiles.kindBoard')}</span>
+              </button>
+            ) : null}
           </div>
           {showPreviewToolbarControls ? (
             <span className="viewer-preview-toolbar-inline">
