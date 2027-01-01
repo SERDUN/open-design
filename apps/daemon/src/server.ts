@@ -394,6 +394,7 @@ import {
   deleteWorkspaceOwnedDesignSystem as removeWorkspaceOwnedDesignSystem,
 } from './design-systems/workspace-owned-create.js';
 import { projectBoardContext } from './design/board-context.js';
+import { projectPageLinksContext } from './design/page-links.js';
 import { createDesignSystemGenerationJobStore } from './design-systems/generation-jobs.js';
 import { createDesignSystemServerServices } from './design-systems/server-services.js';
 import {
@@ -11989,6 +11990,7 @@ export async function startServer({
     const runContextPrompt = [
       renderRunContextPrompt(context, projectRecord?.metadata),
       cwd ? await projectBoardContext(PROJECTS_DIR, projectRecord, attachments, safeCommentAttachments) : '',
+      cwd ? await projectPageLinksContext(PROJECTS_DIR, projectRecord) : '',
     ].filter(Boolean).join('\n\n');
     const linkedDirs = (() => {
       if (!Array.isArray(projectRecord?.metadata?.linkedDirs)) return [];

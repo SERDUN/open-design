@@ -9,11 +9,13 @@ import {
   serializeDesignBoard,
   type DesignBoardResponse,
   type DesignBoardStartResponse,
+  type ProjectLinksResponse,
   type DesignBoardsResponse,
   type DesignBoardSummary,
   type ProjectFile,
   type SaveDesignBoardResponse,
 } from '@open-design/contracts';
+import { brokenPageLinks } from '../../design/page-links.js';
 import { startDesignBoard } from '../../design/board-start.js';
 import type { PublicFileMutations } from '../../collab/public-file-mutations.js';
 import { publicFileMutationHandler } from '../public-file-mutation-handler.js';
@@ -141,6 +143,24 @@ export function registerProjectBoardRoutes(app: Express, deps: RegisterProjectBo
       const { buffer } = await files.read(project, path);
       const { board, skipped } = parseDesignBoardText(buffer.toString('utf8'));
       const body: DesignBoardResponse = { path, board, revision: designBoardRevision(buffer), skipped };
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error) {
+      sendBoardError(res, error);
+    }
+  });
+
+  app.get('/api/projects/:id/links', async (req, res) => {
+    try {
+      const project = deps.getProject(req.params.id);
+      if (!project) return void sendApiError(res, 404, 'PROJECT_NOT_FOUND', 'project not found');
+      if (!await deps.authorizeRead(req, res, project.id)) return;
+      const body: ProjectLinksResponse = {
+        broken: await brokenPageLinks(
+          (await files.list(project)).map((file) => file.name),
+          async (name) => (await files.read(project, name)).buffer.toString('utf8'),
+        ),
+      };
       res.setHeader('Cache-Control', 'no-store');
       res.json(body);
     } catch (error) {

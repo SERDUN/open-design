@@ -7709,6 +7709,8 @@ async function runProject(args) {
                                           Restore the daemon-selected default
                                           scenario with a snapshot CAS guard.
   od project delete <id>                  Delete a project.
+  od project check-links <id> [--json]
+                    Find links between pages that lead nowhere; exits 1 if any.
   od project share preflight <id> --path <file> [--json]
                     Inspect included and missing references before publishing.
                     Exits 1 when the plan has blockers (publish would be
@@ -8073,6 +8075,23 @@ Common options:
       );
       if (flags.json) return process.stdout.write(JSON.stringify(data, null, 2) + '\n');
       console.log(`[project] imported ${data.project?.id ?? '-'} from ${folderPath} (conversation ${data.conversationId ?? '-'})`);
+      return;
+    }
+    case 'check-links': {
+      const [projectId] = collectCliPositionals(rest, PROJECT_RESOURCE_STRING_FLAGS);
+      if (!projectId) {
+        console.error('Usage: od project check-links <id> [--json]');
+        process.exit(2);
+      }
+      const resp = await fetch(`${base}/api/projects/${encodeURIComponent(projectId)}/links`, { headers: workspaceHeaders });
+      if (!resp.ok) return structuredHttpFailure(resp, 'project-not-found');
+      const { broken }: import('@open-design/contracts').ProjectLinksResponse = await resp.json();
+      if (broken.length > 0) process.exitCode = 1;
+      if (flags.json) return process.stdout.write(JSON.stringify({ broken }, null, 2) + '\n');
+      for (const link of broken) {
+        console.log(`${link.file}: ${link.href} - ${link.problem === 'missing-page' ? 'no such page' : 'no such place on that page'}`);
+      }
+      console.log(broken.length > 0 ? `${broken.length} broken` : 'all links between pages work');
       return;
     }
     case 'delete': {

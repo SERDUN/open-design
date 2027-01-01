@@ -178,6 +178,18 @@ export interface DesignBoardResponse {
   skipped: number;
 }
 
+/** A link between pages of a project that leads to nothing. */
+export interface BrokenPageLink {
+  /** The page the link is on. */
+  file: string;
+  href: string;
+  problem: 'missing-page' | 'missing-place';
+}
+
+export interface ProjectLinksResponse {
+  broken: BrokenPageLink[];
+}
+
 /** What a new board of the project starts with. Nothing is saved yet. */
 export interface DesignBoardStartResponse {
   board: DesignBoardDocument;
