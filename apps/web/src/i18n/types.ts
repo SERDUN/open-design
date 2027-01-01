@@ -281,6 +281,8 @@ export interface Dict {
   'designBrowser.clearAllData': string;
   'designBrowser.status.noUrlToCopy': string;
   'designBrowser.status.urlCopied': string;
+  'designBrowser.status.consoleEmpty': string;
+  'designBrowser.status.consoleCopied': string;
   'designBrowser.status.openHttpFirst': string;
   'designBrowser.status.openBeforeScreenshot': string;
   'designBrowser.status.screenshotSaved': string;
@@ -3377,6 +3379,7 @@ export interface Dict {
   'designBrowser.menu.copyScreenshot': string;
   'designBrowser.menu.hardReload': string;
   'designBrowser.menu.copyUrl': string;
+  'designBrowser.menu.copyConsole': string;
   'designBrowser.menu.openInBrowser': string;
   'designBrowser.menu.savePageBrief': string;
   'designBrowser.menu.clearBrowsingHistory': string;
