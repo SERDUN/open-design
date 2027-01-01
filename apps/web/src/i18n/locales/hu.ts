@@ -3592,6 +3592,7 @@ export const hu: Dict = {
   'fileViewer.exportPptxNa': 'A PPTX export itt nem elérhető.',
   'fileViewer.exportDaemonUnreachable': 'A daemon nem érhető el. Kérjük, próbálja újra.',
   'fileViewer.exportZip': 'Letöltés .zip-ként',
+  'fileViewer.exportProjectBundle': 'A teljes projekt a csevegésekkel (.zip)',
   'fileViewer.exportHtml': 'Exportálás önálló HTML-ként',
   'fileViewer.exportMd': 'Exportálás Markdown-ként',
   'fileViewer.exportImage': 'Exportálás képként',

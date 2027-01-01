@@ -3592,6 +3592,7 @@ export const ko: Dict = {
   'fileViewer.exportPptxNa': '이곳에서는 PPTX 내보내기를 할 수 없습니다.',
   'fileViewer.exportDaemonUnreachable': '데몬에 연결할 수 없습니다. 다시 시도해 주세요.',
   'fileViewer.exportZip': '.zip으로 다운로드',
+  'fileViewer.exportProjectBundle': '채팅을 포함한 전체 프로젝트 (.zip)',
   'fileViewer.exportHtml': '독립 실행형 HTML로 내보내기',
   'fileViewer.exportMd': 'Markdown으로 내보내기',
   'fileViewer.exportImage': '이미지로 내보내기',

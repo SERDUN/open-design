@@ -4530,6 +4530,7 @@ export interface Dict {
   'fileViewer.exportPptxNa': string;
   'fileViewer.exportDaemonUnreachable': string;
   'fileViewer.exportZip': string;
+  'fileViewer.exportProjectBundle': string;
   'fileViewer.exportHtml': string;
   'fileViewer.exportMd': string;
   'fileViewer.exportImage': string;

@@ -3592,6 +3592,7 @@ export const ja: Dict = {
   'fileViewer.exportPptxNa': 'ここでは PPTX エクスポートは利用できません。',
   'fileViewer.exportDaemonUnreachable': 'デーモンに接続できませんでした。もう一度お試しください。',
   'fileViewer.exportZip': '.zip としてダウンロード',
+  'fileViewer.exportProjectBundle': 'チャットを含むプロジェクト全体 (.zip)',
   'fileViewer.exportHtml': 'スタンドアロン HTML としてエクスポート',
   'fileViewer.exportMd': 'Markdown としてエクスポート',
   'fileViewer.exportImage': '画像としてエクスポート',

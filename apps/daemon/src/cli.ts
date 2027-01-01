@@ -270,7 +270,7 @@ const PROJECT_RESOURCE_STRING_FLAGS = new Set([
   'workspace',
   'workspace-member',
 ]);
-const PROJECT_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'follow', 'thumbnail']);
+const PROJECT_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'follow', 'thumbnail', 'include-conversations']);
 const RUN_START_STRING_FLAGS = new Set([
   ...PROJECT_RESOURCE_STRING_FLAGS,
   'byok-protocol', 'byok-base-url', 'byok-api-version', 'byok-key-env',
@@ -7701,6 +7701,10 @@ async function runProject(args) {
   od project duplicate <id> [--name "<title>"] [--json]
                     Duplicate a project and copy its Design Files.
   od project import <baseDir> [--name "<title>"]
+  od project export-zip <id> [--include-conversations] [--out <file>] [--json]
+                    Save the files of a project, or the whole project with its chats.
+  od project import-zip <file.zip> [--json]
+                    Bring back a project saved with its chats.
   od project import-folder <path> [--name "<title>"] [--skill <id>]
                     [--design-system <id>] [--json]
   od project list                         List projects.
@@ -8047,6 +8051,41 @@ Common options:
       const data = await resp.json();
       if (flags.json) return process.stdout.write(JSON.stringify(data, null, 2) + '\n');
       console.log(`[project] imported ${data.project?.id ?? '-'} (conversation ${data.conversationId ?? '-'})`);
+      return;
+    }
+    case 'import-zip': {
+      const [zipPath] = collectCliPositionals(rest, PROJECT_RESOURCE_STRING_FLAGS);
+      if (!zipPath) {
+        console.error('Usage: od project import-zip <file.zip> [--json]');
+        process.exit(2);
+      }
+      const { readFile } = await import('node:fs/promises');
+      const form = new FormData();
+      form.append('file', new Blob([await readFile(zipPath)]), await basenameForCli(zipPath));
+      const resp = await fetch(`${base}/api/import/project`, { method: 'POST', headers: workspaceHeaders, body: form });
+      if (!resp.ok) return structuredHttpFailure(resp);
+      const data = await resp.json();
+      if (flags.json) return process.stdout.write(JSON.stringify(data, null, 2) + '\n');
+      console.log(`[project] imported ${data.project?.id ?? '-'} from ${zipPath} (conversation ${data.conversationId ?? '-'})`);
+      return;
+    }
+    case 'export-zip': {
+      const [projectId] = collectCliPositionals(rest, PROJECT_RESOURCE_STRING_FLAGS);
+      if (!projectId) {
+        console.error('Usage: od project export-zip <id> [--include-conversations] [--out <file>] [--json]');
+        process.exit(2);
+      }
+      const resp = await fetch(
+        `${base}/api/projects/${encodeURIComponent(projectId)}/archive${flags['include-conversations'] ? '?includeConversations=1' : ''}`,
+        { headers: workspaceHeaders },
+      );
+      if (!resp.ok) return structuredHttpFailure(resp, 'project-not-found');
+      const out = typeof flags.out === 'string' && flags.out ? flags.out : `${projectId}.zip`;
+      const body = Buffer.from(await resp.arrayBuffer());
+      const { writeFile } = await import('node:fs/promises');
+      await writeFile(out, body);
+      if (flags.json) return process.stdout.write(JSON.stringify({ path: out, bytes: body.length, projectId }, null, 2) + '\n');
+      console.log(`[project] exported ${projectId} to ${out} (${body.length} bytes)`);
       return;
     }
     case 'import-folder': {

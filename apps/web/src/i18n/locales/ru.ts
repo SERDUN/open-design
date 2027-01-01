@@ -3592,6 +3592,7 @@ export const ru: Dict = {
   'fileViewer.exportPptxNa': 'Экспорт PPTX здесь недоступен.',
   'fileViewer.exportDaemonUnreachable': 'Не удалось подключиться к daemon. Повторите попытку.',
   'fileViewer.exportZip': 'Скачать как .zip',
+  'fileViewer.exportProjectBundle': 'Весь проект с чатами (.zip)',
   'fileViewer.exportHtml': 'Экспорт как HTML',
   'fileViewer.exportMd': 'Экспорт в Markdown',
   'fileViewer.exportImage': 'Экспорт как изображение',

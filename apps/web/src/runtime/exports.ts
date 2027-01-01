@@ -945,6 +945,23 @@ export async function exportProjectAsZip(opts: {
   }
 }
 
+/** The whole project with its chats, which the importer takes back as a project. */
+export async function exportProjectBundle(opts: {
+  projectId: string;
+  fallbackTitle: string;
+  workspaceContext?: WorkspaceCollabContext | null;
+}): Promise<DownloadExportResult> {
+  const url = `/api/projects/${encodeURIComponent(opts.projectId)}/archive?includeConversations=1`;
+  const resp = await (opts.workspaceContext
+    ? fetch(url, { headers: workspaceProjectHeaders(opts.workspaceContext) })
+    : fetch(url));
+  if (!resp.ok) {
+    const payload = await resp.json().catch(() => null) as { error?: { message?: string } } | null;
+    throw new Error(payload?.error?.message ?? `project export failed (${resp.status})`);
+  }
+  return saveExportDownload(await resp.blob(), archiveFilenameFrom(resp, opts.fallbackTitle, ''));
+}
+
 // Tri-state, mirroring exportProjectImageDataUrl: callers must distinguish a
 // genuinely-unavailable off-screen renderer (no desktop host / 501 / transport
 // failure) — where falling back to the vector/browser PDF is correct — from a

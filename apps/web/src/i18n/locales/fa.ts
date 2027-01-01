@@ -3603,6 +3603,7 @@ export const fa: Dict = {
   'fileViewer.exportPptxNa': 'صادرکردن PPTX اینجا در دسترس نیست.',
   'fileViewer.exportDaemonUnreachable': 'اتصال به daemon ممکن نشد. لطفاً دوباره تلاش کنید.',
   'fileViewer.exportZip': 'دانلود به صورت .zip',
+  'fileViewer.exportProjectBundle': 'کل پروژه همراه با گفتگوها (.zip)',
   'fileViewer.exportHtml': 'صادرکردن به HTML مستقل',
   'fileViewer.exportMd': 'صادرکردن به صورت Markdown',
   'fileViewer.exportImage': 'صادرکردن به صورت تصویر',

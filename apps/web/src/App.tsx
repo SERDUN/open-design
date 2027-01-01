@@ -231,7 +231,7 @@ import {
   deleteProject as deleteProjectApi,
   duplicateProject,
   getProject,
-  importClaudeDesignZip,
+  importProjectZip,
   importFolderProject,
   invalidatePluginCatalogCache,
   invalidateWorkspaceProjectLists,
@@ -4259,7 +4259,7 @@ function AppInner() {
     file: File,
   ): Promise<ImportClaudeDesignOutcome> => {
     try {
-      const result = await importClaudeDesignZip(
+      const result = await importProjectZip(
         file,
         resolvedWorkspaceContextForWrite(workspaceContextStateRef.current),
       );
@@ -4271,7 +4271,7 @@ function AppInner() {
       navigate({
         kind: 'project',
         projectId: result.project.id,
-        fileName: result.entryFile,
+        fileName: result.entryFile ?? null,
       });
       return { ok: true };
     } catch (err) {

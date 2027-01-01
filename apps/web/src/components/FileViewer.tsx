@@ -206,6 +206,7 @@ import {
   exportProjectAsPdf,
   exportProjectAsPptx,
   exportProjectAsZip,
+  exportProjectBundle,
   exportProjectImageDataUrl,
   exportProjectScreenshotPdf,
   exportSnapshotAsPdf,
@@ -18082,6 +18083,24 @@ function HtmlViewer({
                   >
                     <span className="share-menu-icon"><RemixIcon name="file-zip-line" size={15} /></span>
                     <span>{t('fileViewer.exportZip')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="share-menu-item"
+                    role="menuitem"
+                    disabled={viewerOnly}
+                    title={viewerOnly ? viewerOnlyDisabledTitle : undefined}
+                    onClick={() => {
+                      setDeployMenuOpen(false);
+                      fireShareExport('zip', () => exportProjectBundle({
+                        projectId,
+                        fallbackTitle: exportTitle,
+                        workspaceContext,
+                      }));
+                    }}
+                  >
+                    <span className="share-menu-icon"><RemixIcon name="folder-zip-line" size={15} /></span>
+                    <span>{t('fileViewer.exportProjectBundle')}</span>
                   </button>
                   <button
                     type="button"
