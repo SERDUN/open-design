@@ -565,6 +565,49 @@ export function buildManualEditBridge(enabled: boolean): string {
   // Mirrors elements as one picture: each turns over and trades sides with the
   // others. The page itself says where that puts them, so turned, moved and
   // oddly anchored elements all end up exactly mirrored.
+  // Moves an element by a distance on screen and returns the translate that did it.
+  function shiftElement(el, dx, dy){
+    try {
+      var own = aroundMatrix(el).inverse().transformPoint(new DOMPoint(dx, dy));
+      if (isFinite(own.x) && isFinite(own.y)) { dx = own.x; dy = own.y; }
+    } catch (e) {}
+    var moved = window.getComputedStyle(el).translate;
+    var offset = moved && moved !== 'none' ? moved.split(' ').map(parseFloat) : [0, 0];
+    var next = [offset[0] + dx, (offset[1] || 0) + dy].map(function(value){ return Math.round(value * 10) / 10; });
+    el.style.translate = Math.abs(next[0]) < 0.5 && Math.abs(next[1]) < 0.5 ? '' : next[0] + 'px ' + next[1] + 'px';
+    return el.style.translate;
+  }
+  // Lines the elements up on an edge or a centre of the box around them, or
+  // (\`spread\`) makes the gaps between them equal.
+  function arrangeElements(ids, to, vertical){
+    var chosen = ids.map(findById).filter(Boolean);
+    // What lies inside another chosen element moves with it.
+    chosen = chosen.filter(function(el){ return !chosen.some(function(other){ return other !== el && other.contains(el); }); });
+    var parts = chosen.map(function(el){
+      var rect = el.getBoundingClientRect();
+      return { el: el, start: vertical ? rect.top : rect.left, size: vertical ? rect.height : rect.width };
+    });
+    if (parts.length < (to === 'spread' ? 3 : 2)) return;
+    var low = Math.min.apply(null, parts.map(function(part){ return part.start; }));
+    var high = Math.max.apply(null, parts.map(function(part){ return part.start + part.size; }));
+    var cursor = low;
+    var taken = parts.reduce(function(sum, part){ return sum + part.size; }, 0);
+    var gap = (high - low - taken) / (parts.length - 1);
+    if (to === 'spread') parts.sort(function(a, b){ return a.start - b.start; });
+    var changes = parts.map(function(part){
+      var goal = to === 'start' ? low
+        : to === 'end' ? high - part.size
+        : to === 'middle' ? (low + high - part.size) / 2
+        : cursor;
+      cursor += part.size + gap;
+      var styles = {};
+      if (window.getComputedStyle(part.el).display === 'inline') part.el.style.display = styles.display = 'inline-block';
+      styles.translate = shiftElement(part.el, vertical ? 0 : goal - part.start, vertical ? goal - part.start : 0);
+      return { id: stableId(part.el), styles: styles };
+    });
+    renderSelectedChromeForCurrent();
+    window.parent.postMessage({ type: 'od-edit-many-styles', changes: changes }, '*');
+  }
   function flipElements(ids, vertical){
     var parts = ids.map(findById).filter(Boolean).map(function(el){ return { el: el, before: el.getBoundingClientRect() }; });
     if (!parts.length) return;
@@ -587,15 +630,7 @@ export function buildManualEditBridge(enabled: boolean): string {
       var after = el.getBoundingClientRect();
       var dx = vertical ? part.before.left - after.left : low + high - part.before.right - after.left;
       var dy = vertical ? low + high - part.before.bottom - after.top : part.before.top - after.top;
-      try {
-        var own = aroundMatrix(el).inverse().transformPoint(new DOMPoint(dx, dy));
-        if (isFinite(own.x) && isFinite(own.y)) { dx = own.x; dy = own.y; }
-      } catch (e) {}
-      var moved = window.getComputedStyle(el).translate;
-      var offset = moved && moved !== 'none' ? moved.split(' ').map(parseFloat) : [0, 0];
-      var next = [offset[0] + dx, (offset[1] || 0) + dy].map(function(value){ return Math.round(value * 10) / 10; });
-      styles.translate = Math.abs(next[0]) < 0.5 && Math.abs(next[1]) < 0.5 ? '' : next[0] + 'px ' + next[1] + 'px';
-      style.translate = styles.translate;
+      styles.translate = shiftElement(el, dx, dy);
       return { id: stableId(el), styles: styles };
     });
     renderSelectedChromeForCurrent();
@@ -1163,6 +1198,10 @@ export function buildManualEditBridge(enabled: boolean): string {
     }
     if (ev.data.type === 'od-edit-flip') {
       flipElements(Array.isArray(ev.data.ids) ? ev.data.ids : [], ev.data.axis === 'vertical');
+      return;
+    }
+    if (ev.data.type === 'od-edit-arrange') {
+      arrangeElements(Array.isArray(ev.data.ids) ? ev.data.ids : [], ev.data.to, ev.data.axis === 'vertical');
       return;
     }
     if (ev.data.type === 'od-edit-start-text') {
