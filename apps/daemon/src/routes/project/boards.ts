@@ -64,10 +64,10 @@ async function withBoardLock<T>(key: string, task: () => Promise<T>): Promise<T>
 }
 
 /**
- * Keep every board pointing at a page after the page is renamed. A board that
+ * Keep every board pointing at a file after the file is renamed. A board that
  * cannot be read is left exactly as it is.
  */
-export async function renamePageOnBoards(
+export async function renameFileOnBoards(
   files: BoardFileStore,
   project: BoardProject,
   from: string,
@@ -81,7 +81,7 @@ export async function renamePageOnBoards(
         const next = renameDesignBoardFile(board, from, to);
         if (next !== board && skipped === 0) await files.write(project, name, serializeDesignBoard(next));
       } catch (error) {
-        console.warn('[boards] could not follow a page rename', name, error);
+        console.warn('[boards] could not follow a file rename', name, error);
       }
     });
   }

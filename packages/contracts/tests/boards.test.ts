@@ -5,6 +5,7 @@ import {
   designBoardPageView,
   moveToDesignBoardPage,
   removeDesignBoardPage,
+  addDesignBoardFileCard,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
   designBoardVariantFiles,
@@ -90,6 +91,31 @@ describe('design board placement', () => {
     const renamed = renameDesignBoardFile(moved, 'a.html', 'start.html');
     expect(screen(renamed, 'start.html').x).toBe(777);
     expect(renamed.items).toHaveLength(2);
+  });
+
+  it('puts documents and sketches left of the pages, one under another', () => {
+    const board = ['spec.md', 'flow.sketch.json'].reduce((next, file) => addDesignBoardFileCard(next, file), two);
+    const [spec, flow] = board.items.slice(-2);
+    const left = Math.min(...two.items.map((item) => item.x));
+    expect(spec).toMatchObject({ type: 'file', file: 'spec.md' });
+    expect(spec!.x + spec!.w).toBeLessThan(left);
+    expect(flow).toMatchObject({ x: spec!.x, type: 'file' });
+    expect(flow!.y).toBeGreaterThan(spec!.y + spec!.h);
+    expect(addDesignBoardFileCard(board, 'spec.md')).toBe(board);
+    expect(parseDesignBoard(JSON.parse(serializeDesignBoard(board)))).toEqual({ board, skipped: 0 });
+  });
+
+  it('takes no other files and no paths outside the project as cards', () => {
+    for (const file of ['a.html', 'notes.txt', '../spec.md', '/spec.md', 'main.board.json']) {
+      expect(() => addDesignBoardFileCard(two, file)).toThrow();
+    }
+  });
+
+  it('keeps a renamed document in place, and forgets one that was removed', () => {
+    const board = addDesignBoardFileCard(two, 'spec.md', { x: 5, y: 7 });
+    expect(renameDesignBoardFile(board, 'spec.md', 'docs/brief.md').items.at(-1)).toMatchObject({ x: 5, y: 7, file: 'docs/brief.md' });
+    expect(renameDesignBoardFile(board, 'spec.md', 'spec.html')).toBe(board);
+    expect(removeDesignBoardItems(board, new Set([board.items.at(-1)!.id])).hiddenFiles).toEqual([]);
   });
 });
 

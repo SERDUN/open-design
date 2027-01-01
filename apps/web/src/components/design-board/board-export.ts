@@ -1,10 +1,12 @@
 import {
   DESIGN_BOARD_NOTE_TEXT_SIZE,
   type DesignBoardDocument,
+  type DesignBoardFileCard,
   type DesignBoardScreen,
   type DesignBoardShape,
 } from '@open-design/contracts';
 import { requestPreviewSnapshot } from '../../runtime/exports';
+import { buildSrcdoc } from '../../runtime/srcdoc';
 import {
   FRAME_INSETS,
   arrowHead,
@@ -66,19 +68,19 @@ function requestWords(frame: HTMLIFrameElement): Promise<PageWord[]> {
 }
 
 /** Render one page out of sight, at its real size, and take its picture. */
-async function captureScreen(screen: DesignBoardScreen, url: string, withWords: boolean): Promise<Capture | null> {
+async function capturePage(size: { w: number; h: number }, page: { src: string } | { srcdoc: string }, withWords = false): Promise<Capture | null> {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', BOARD_SCREEN_SANDBOX);
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
   // Off to the side rather than display:none, which would leave it unpainted.
-  frame.style.cssText = `position:fixed;left:-20000px;top:0;border:0;pointer-events:none;width:${screen.w}px;height:${screen.h}px`;
+  frame.style.cssText = `position:fixed;left:-20000px;top:0;border:0;pointer-events:none;width:${size.w}px;height:${size.h}px`;
   try {
     const loaded = new Promise<boolean>((resolve) => {
       frame.onload = () => resolve(true);
       setTimeout(() => resolve(false), LOAD_TIMEOUT_MS);
     });
-    frame.src = url;
+    Object.assign(frame, page);
     document.body.appendChild(frame);
     if (!await loaded) return null;
     await delay(SCREEN_SETTLE_MS);
@@ -104,7 +106,7 @@ async function captureScreens(
   await Promise.all(Array.from({ length: PARALLEL_CAPTURES }, async () => {
     for (let screen = pending.shift(); screen; screen = pending.shift()) {
       const url = urlFor(screen);
-      const capture = url ? await captureScreen(screen, url, withWords) : null;
+      const capture = url ? await capturePage(screen, { src: url }, withWords) : null;
       if (capture) captures.set(screen.id, capture);
     }
   }));
@@ -247,13 +249,57 @@ function roundedPath(context: CanvasRenderingContext2D, rect: Rect, radius: numb
   context.roundRect(rect.x, rect.y, rect.w, rect.h, radius);
 }
 
+/** A page without an address may not read project files, so they come along. */
+async function withPictures(html: string): Promise<string> {
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  await Promise.all([...page.images].map(async (image) => {
+    const url = new URL(image.getAttribute('src') ?? '', window.location.href);
+    if (url.origin !== window.location.origin) return;
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return;
+      const blob = await response.blob();
+      image.src = `data:${blob.type};base64,${await toBase64(new Uint8Array(await blob.arrayBuffer()))}`;
+    } catch {
+      // The rest of the document is still worth a picture.
+    }
+  }));
+  return `<!doctype html>${page.documentElement.outerHTML}`;
+}
+
+/** What a document or sketch card shows right now, as a picture. */
+export async function cardPicture(size: { w: number; h: number }, element: Element | null): Promise<HTMLImageElement | null> {
+  const page = element?.querySelector('iframe')?.srcdoc;
+  if (page) return (await capturePage(size, { srcdoc: buildSrcdoc(await withPictures(page)) }))?.image ?? null;
+  const image = element?.querySelector('img');
+  if (image) return image.complete && image.naturalWidth > 0 ? image : null;
+  const drawing = element?.querySelector('svg');
+  if (!drawing) return null;
+  const copy = drawing.cloneNode(true) as SVGSVGElement;
+  const box = drawing.viewBox.baseVal;
+  copy.setAttribute('width', String(box?.width || size.w));
+  copy.setAttribute('height', String(box?.height || size.h));
+  try {
+    return await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`);
+  } catch {
+    return null;
+  }
+}
+
+/** The whole picture inside the box, in the middle. */
+function drawContained(context: CanvasRenderingContext2D, image: HTMLImageElement, box: Rect): void {
+  const scale = Math.min(box.w / image.naturalWidth, box.h / image.naturalHeight);
+  const [w, h] = [image.naturalWidth * scale, image.naturalHeight * scale];
+  context.drawImage(image, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
+}
+
 export function screenTitle(screen: DesignBoardScreen): string {
   return screen.title ?? (screen.file.split('/').pop() ?? screen.file).replace(/\.html?$/i, '');
 }
 
 export interface BoardExportResult {
   base64: string;
-  /** Screens drawn as an empty frame because their page gave no picture. */
+  /** Screens and cards drawn empty because they gave no picture. */
   failed: number;
 }
 
@@ -261,6 +307,7 @@ export async function exportBoardImage(
   board: DesignBoardDocument,
   urlFor: ScreenUrl,
   untitledGroup: string,
+  cardElement: (card: DesignBoardFileCard) => Element | null,
 ): Promise<BoardExportResult | null> {
   const content = boardRect(board);
   if (!content) return null;
@@ -269,6 +316,10 @@ export async function exportBoardImage(
 
   const screens = board.items.filter((item): item is DesignBoardScreen => item.type === 'screen');
   const captures = await captureScreens(screens, urlFor);
+  const cards = new Map<string, HTMLImageElement | null>();
+  for (const item of board.items) {
+    if (item.type === 'file') cards.set(item.id, await cardPicture(item, cardElement(item)));
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(area.w * scale));
@@ -312,6 +363,20 @@ export async function exportBoardImage(
         context.fillText(line, item.x + 16, item.y + 16 + size + index * Math.round(size * 1.45));
       });
       context.restore();
+      continue;
+    }
+    if (item.type === 'file') {
+      const image = cards.get(item.id);
+      context.save();
+      roundedPath(context, item, 10);
+      context.clip();
+      context.fillStyle = '#ffffff';
+      context.fillRect(item.x, item.y, item.w, item.h);
+      if (image) drawContained(context, image, item);
+      context.restore();
+      context.fillStyle = '#494949';
+      context.font = font(titleSize);
+      context.fillText(item.file.split('/').pop() ?? '', item.x, item.y - 14, item.w);
       continue;
     }
     const inset = FRAME_INSETS[item.frame];
@@ -360,6 +425,6 @@ export async function exportBoardImage(
   }
   return {
     base64: canvas.toDataURL('image/png').split(',')[1] ?? '',
-    failed: screens.length - captures.size,
+    failed: screens.length - captures.size + [...cards.values()].filter((image) => !image).length,
   };
 }

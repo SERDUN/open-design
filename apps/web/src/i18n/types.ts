@@ -3927,7 +3927,6 @@ export interface Dict {
   'board.pan': string;
   'board.note': string;
   'board.connect': string;
-  'board.addScreen': string;
   'board.noMoreScreens': string;
   'board.autoAdd': string;
   'board.redo': string;
@@ -3936,6 +3935,10 @@ export interface Dict {
   'board.fit': string;
   'board.group': string;
   'board.groupName': string;
+  'board.add': string;
+  'board.filesHeading': string;
+  'board.missingFile': string;
+  'board.openFile': string;
   'board.play': string;
   'board.previousScreen': string;
   'board.nextScreen': string;

@@ -8,8 +8,11 @@ import {
   DESIGN_BOARD_SHAPE_COLORS,
   DESIGN_BOARD_TEXT_SIZE,
   addDesignBoardPage,
+  addDesignBoardFileCard,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
+  designBoardFileKind,
+  designBoardItemFile,
   designBoardPageView,
   emptyDesignBoard,
   isDesignBoardFileName,
@@ -32,8 +35,10 @@ export const BOARD_USAGE = `Usage:
                      A new board starts with every HTML page of the project.
   od board add     <projectId> <board> <page.html> [--x <n> --y <n>] [--width <n> --height <n>]
                      [--frame <none|phone|tablet|desktop|browser>] [--title <text>]
-  od board remove  <projectId> <board> <page.html>
-  od board connect <projectId> <board> <from.html> <to.html> [--label <text>]
+                     A document (.md) or a sketch (.sketch.json, .svg) can be added the same
+                     way, without --frame and --title. It shows the file as it is now.
+  od board remove  <projectId> <board> <file>
+  od board connect <projectId> <board> <from file> <to file> [--label <text>]
   od board note    <projectId> <board> (--prompt <text> | --prompt-file <path|->) [--x <n> --y <n>]
   od board shape   <projectId> <board> <rectangle|ellipse|line|text>
                      [--x <n> --y <n>] [--width <n> --height <n>] [--color <none|yellow|orange|red|pink|purple|blue|teal|green|gray>]
@@ -41,7 +46,7 @@ export const BOARD_USAGE = `Usage:
                      [--prompt <text> | --prompt-file <path|->] [--text-size <n>]
   od board page    <projectId> <board> <add|remove> <name>
   od board page    <projectId> <board> rename <name> <new name>
-  od board move    <projectId> <board> <page.html> --page <name>
+  od board move    <projectId> <board> <file> --page <name>
   od board import  <canvas.zip>
                      A new project from an exported Claude Design canvas.
   od board write   <projectId> <board> [--expected-revision <revision>] < board.json
@@ -109,10 +114,10 @@ function promptText(flags: BoardCliInput['flags']): string {
   return typeof flags.prompt === 'string' ? flags.prompt : '';
 }
 
-function screenId(board: DesignBoardDocument, file: string): string {
-  const screen = board.items.find((item) => item.type === 'screen' && item.file === file);
-  if (!screen) throw new BoardUsageError(`${file} is not on this board`);
-  return screen.id;
+function fileItemId(board: DesignBoardDocument, file: string): string {
+  const found = board.items.find((item) => designBoardItemFile(item) === file);
+  if (!found) throw new BoardUsageError(`${file} is not on this board`);
+  return found.id;
 }
 
 export async function runBoardCommand({ positionals, flags, baseUrl, headers }: BoardCliInput): Promise<number> {
@@ -209,7 +214,11 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
       }
       case 'add': {
         const [file] = rest;
-        if (!file) throw new BoardUsageError('a page is required');
+        if (!file) throw new BoardUsageError('a page, a document or a sketch is required');
+        const isCard = designBoardFileKind(file) !== 'page';
+        if (isCard && (flags.frame !== undefined || flags.title !== undefined)) {
+          throw new BoardUsageError('--frame and --title are for pages');
+        }
         const frame = DESIGN_BOARD_FRAMES.find((candidate) => candidate === flags.frame);
         if (flags.frame !== undefined && !frame) {
           throw new BoardUsageError(`--frame must be one of: ${DESIGN_BOARD_FRAMES.join(', ')}`);
@@ -224,14 +233,14 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
         });
         const data = await update((board) => {
           const page = wantedPage(board);
-          if (!board.items.some((item) => item.type === 'screen' && item.file === file)) {
-            return addDesignBoardScreen(board, file, { ...overrides, ...page });
+          if (!board.items.some((item) => designBoardItemFile(item) === file)) {
+            return (isCard ? addDesignBoardFileCard : addDesignBoardScreen)(board, file, { ...overrides, ...page });
           }
           // Already placed: the same command adjusts it instead of failing.
           return normalizeDesignBoard({
             ...board,
             items: board.items.map((item) => (
-              item.type === 'screen' && item.file === file ? { ...item, ...overrides, ...page } : item
+              designBoardItemFile(item) === file ? { ...item, ...overrides, ...page } as typeof item : item
             )),
           });
         });
@@ -240,21 +249,21 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
       }
       case 'remove': {
         const [file] = rest;
-        if (!file) throw new BoardUsageError('a page is required');
-        const data = await update((board) => removeDesignBoardItems(board, new Set([screenId(board, file)])));
+        if (!file) throw new BoardUsageError('a page, a document or a sketch is required');
+        const data = await update((board) => removeDesignBoardItems(board, new Set([fileItemId(board, file)])));
         print(data, `[board] removed ${file} from ${data.path}`);
         return 0;
       }
       case 'connect': {
         const [from, to] = rest;
-        if (!from || !to || from === to) throw new BoardUsageError('two different pages are required');
+        if (!from || !to || from === to) throw new BoardUsageError('two different files are required');
         const id = `connector-${randomUUID()}`;
         const label = typeof flags.label === 'string' ? flags.label : undefined;
         const data = await update((board) => normalizeDesignBoard({
           ...board,
           connectors: [
             ...board.connectors,
-            { id, from: screenId(board, from), to: screenId(board, to), ...(label ? { label } : {}) },
+            { id, from: fileItemId(board, from), to: fileItemId(board, to), ...(label ? { label } : {}) },
           ],
         }));
         print(data, `[board] connected ${from} to ${to}`);
@@ -341,7 +350,7 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
         const [file] = rest;
         const { page } = flags;
         if (!file || typeof page !== 'string') throw new BoardUsageError('a page file and --page are required');
-        const data = await update((board) => moveToDesignBoardPage(board, new Set([screenId(board, file)]), pageId(board, page)));
+        const data = await update((board) => moveToDesignBoardPage(board, new Set([fileItemId(board, file)]), pageId(board, page)));
         print(data, `[board] moved ${file} to ${page}`);
         return 0;
       }

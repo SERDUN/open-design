@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  addDesignBoardFileCard,
   addNewDesignBoardScreens,
   emptyDesignBoard,
   type DesignBoardDocument,
@@ -109,6 +110,14 @@ describe('project boards', () => {
     expect(after.items).toHaveLength(2);
   });
 
+  it('follows a document rename', async () => {
+    const id = await createProject();
+    await post(`/api/projects/${id}/files`, { name: 'spec.md', content: '# Spec' });
+    await save(id, addDesignBoardFileCard(emptyDesignBoard(), 'spec.md'), null);
+    expect((await post(`/api/projects/${id}/files/rename`, { from: 'spec.md', to: 'docs/brief.md' })).status).toBe(200);
+    expect((await read(id)).board.items).toMatchObject([{ type: 'file', file: 'docs/brief.md' }]);
+  });
+
   it('works end to end through the CLI', async () => {
     const id = await createProject();
     const dir = await mkdtemp(path.join(tmpdir(), 'od-board-'));
@@ -141,6 +150,10 @@ describe('project boards', () => {
       expect(paged.items.find((item) => item.type === 'screen' && item.file === 'screens/b.html')?.page).toBe(paged.pages[1]!.id);
       expect(await cli(['page', id, 'main', 'remove', 'Checkout'])).toBe(0);
       expect(await cli(['page', id, 'main', 'remove', 'Page 1'])).toBe(2);
+      expect(await cli(['add', id, 'main', 'spec.md'], { x: '-900' })).toBe(0);
+      expect(await cli(['add', id, 'main', 'spec.md'], { frame: 'phone' })).toBe(2);
+      expect(await cli(['connect', id, 'main', 'spec.md', 'a.html'])).toBe(0);
+      expect((await read(id)).board.items.at(-1)).toMatchObject({ type: 'file', file: 'spec.md', x: -900 });
       expect(await cli(['remove', id, 'main', 'a.html'])).toBe(0);
       expect((await read(id)).board).toMatchObject({ hiddenFiles: ['a.html', 'screens/b.html'], connectors: [] });
       expect(await cli(['remove', id, 'main', 'a.html'])).toBe(2);

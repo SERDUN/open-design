@@ -947,7 +947,7 @@ async function highlightMarkdownCodeBlocks(html: string): Promise<string> {
   return changed ? root.innerHTML : html;
 }
 
-function rewriteMarkdownImageSources(
+export function rewriteMarkdownImageSources(
   html: string,
   projectId: string,
   markdownPath: string,

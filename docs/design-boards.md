@@ -1,7 +1,7 @@
 # Design boards
 
 A design board is a `*.board.json` file in a project. It shows the project's
-HTML pages side by side on one canvas. The board stores layout only: positions,
+HTML pages, and the documents and sketches you add, on one canvas. The board stores layout only: positions,
 sizes, device frames, notes, shapes, groups,
 arrows and pages. Pages stay ordinary project
 files, so editing a page never changes the board.
@@ -31,6 +31,10 @@ files, so editing a page never changes the board.
 - **Components.** What a `<dc-import>` became is picked as a whole and carries
   `data-od-component`; its look is changed in its own file. Copies made by a loop
   share one place in the source, so all of them are outlined.
+- **Documents and sketches** (`.md`, `.sketch.json`, `.svg`) are added from the
+  plus menu or with `od board add`, never by themselves. A card shows the file as
+  it is now; a double-click opens the file in its own editor. Arrows, groups,
+  duplicating and the PNG export work as for pages, the PDF holds screens only.
 - **New pages join by themselves** unless `autoAdd` is off. A page removed from
   the board is listed in `hiddenFiles` and stays off until it is added by hand.
 - **Variants** are named `<page>-variant-<n>.html` and are placed under their page.
