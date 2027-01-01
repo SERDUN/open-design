@@ -31,6 +31,7 @@ import { readMcpConfig, type McpServerConfig } from '../../mcp-config.js';
 import { isTokenExpired, readAllTokens } from '../../mcp-tokens.js';
 import { resolveProjectDir } from '../../projects.js';
 import { projectBoardContext } from '../../design/board-context.js';
+import { projectPageLinksContext } from '../../design/page-links.js';
 import { getSnapshot } from '../../plugins/snapshots.js';
 import { resolveOdNextStrategyRequestRecipeV2 } from '../../plugins/strategy-recipe.js';
 import { resolveExternalMcpServersForRun } from '../../run-tool-bundle.js';
@@ -277,6 +278,7 @@ export function createOdNextInitialPromptBundleService(
     const runContextPrompt = [
       renderRunContextPrompt(context, project?.metadata),
       await projectBoardContext(deps.projectsDir, project, meta.attachments, meta.commentAttachments),
+      await projectPageLinksContext(deps.projectsDir, project),
     ].filter(Boolean).join('\n\n');
     const runtimeToolPrompt = deps.createAgentRuntimeToolPrompt(
       deps.daemonUrl,
