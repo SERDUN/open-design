@@ -3603,6 +3603,7 @@ export const ar: Dict = {
   'fileViewer.exportPptxNa': 'تصدير PPTX غير متوفر هنا.',
   'fileViewer.exportDaemonUnreachable': 'تعذّر الوصول إلى الـdaemon. يرجى المحاولة مرة أخرى.',
   'fileViewer.exportZip': 'تحميل كـ zip.',
+  'fileViewer.exportProjectBundle': 'المشروع كامل مع المحادثات (.zip)',
   'fileViewer.exportHtml': 'تصدير كـ HTML مستقل',
   'fileViewer.exportMd': 'تصدير كـ Markdown',
   'fileViewer.exportImage': 'تصدير كصورة',

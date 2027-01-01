@@ -3592,6 +3592,7 @@ export const th: Dict = {
   'fileViewer.exportPptxNa': 'งาน PPTX ไม่สามารถดึงออกในจุดนี้ได้',
   'fileViewer.exportDaemonUnreachable': 'ไม่สามารถเชื่อมต่อกับ daemon ได้ กรุณาลองใหม่อีกครั้ง',
   'fileViewer.exportZip': 'สูบทั้งหมดมาในรูป .zip',
+  'fileViewer.exportProjectBundle': 'ทั้งโปรเจกต์พร้อมแชต (.zip)',
   'fileViewer.exportHtml': 'เอาไปแค่รูปไฟล์ HTML',
   'fileViewer.exportMd': 'แปลงข้อความแบบฉบับเป็น Markdown',
   'fileViewer.exportImage': 'ส่งออกเป็นรูปภาพ',

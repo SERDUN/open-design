@@ -3592,6 +3592,7 @@ export const id: Dict = {
   'fileViewer.exportPptxNa': 'PPTX tidak tersedia',
   'fileViewer.exportDaemonUnreachable': 'Tidak dapat menghubungi daemon. Silakan coba lagi.',
   'fileViewer.exportZip': 'Ekspor ZIP',
+  'fileViewer.exportProjectBundle': 'Seluruh proyek beserta obrolan (.zip)',
   'fileViewer.exportHtml': 'Ekspor HTML',
   'fileViewer.exportMd': 'Ekspor Markdown',
   'fileViewer.exportImage': 'Ekspor gambar',

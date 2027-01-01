@@ -1016,6 +1016,24 @@ export async function importClaudeDesignZip(
   };
 }
 
+/** A ZIP of either kind: a whole Open Design project with its chats, or a Claude Design export. */
+export async function importProjectZip(
+  file: File,
+  workspaceContext?: WorkspaceCollabContext | null,
+): Promise<{ project: Project; conversationId: string; entryFile: string | null }> {
+  const form = new FormData();
+  form.append('file', file);
+  const resp = await fetch('/api/import/project', {
+    method: 'POST',
+    ...(workspaceContext ? { headers: workspaceProjectHeaders(workspaceContext) } : {}),
+    body: form,
+  });
+  if (resp.ok) return await resp.json();
+  const payload = await resp.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
+  if (payload?.error?.code === 'PROJECT_BUNDLE_UNSUPPORTED') return importClaudeDesignZip(file, workspaceContext);
+  throw new Error(payload?.error?.message ?? `Import failed (${resp.status})`);
+}
+
 // ---------- templates ----------
 
 /**

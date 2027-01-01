@@ -3762,6 +3762,7 @@ export const zhCN: Dict = {
   "fileViewer.exportPptxNa": "此处暂不支持导出 PPTX。",
   'fileViewer.exportDaemonUnreachable': '无法连接到 daemon，请重试。',
   "fileViewer.exportZip": "下载为 .zip",
+  'fileViewer.exportProjectBundle': '整个项目及聊天 (.zip)',
   "fileViewer.exportHtml": "导出为独立 HTML",
   "fileViewer.exportMd": "导出为 Markdown",
   "fileViewer.exportImage": "导出为图片",

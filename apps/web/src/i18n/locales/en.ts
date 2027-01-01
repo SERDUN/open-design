@@ -3617,6 +3617,7 @@ export const en: Dict = {
   'fileViewer.exportPptxNa': 'PPTX export is not available here.',
   'fileViewer.exportDaemonUnreachable': 'Could not reach the daemon. Please try again.',
   'fileViewer.exportZip': 'Download as .zip',
+  'fileViewer.exportProjectBundle': 'Whole project with chats (.zip)',
   'fileViewer.exportHtml': 'Export as standalone HTML',
   'fileViewer.exportMd': 'Export as Markdown',
   'fileViewer.exportImage': 'Export as image',

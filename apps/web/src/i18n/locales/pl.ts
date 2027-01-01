@@ -3592,6 +3592,7 @@ export const pl: Dict = {
   'fileViewer.exportPptxNa': 'Eksport do PPTX nie jest tutaj dostępny.',
   'fileViewer.exportDaemonUnreachable': 'Nie można połączyć się z daemonem. Spróbuj ponownie.',
   'fileViewer.exportZip': 'Pobierz jako .zip',
+  'fileViewer.exportProjectBundle': 'Cały projekt z czatami (.zip)',
   'fileViewer.exportHtml': 'Eksportuj jako samodzielny HTML',
   'fileViewer.exportMd': 'Eksportuj jako Markdown',
   'fileViewer.exportImage': 'Eksportuj jako obraz',

@@ -3592,6 +3592,7 @@ export const tr: Dict = {
   'fileViewer.exportPptxNa': 'PPTX dışa aktarma burada mevcut değil.',
   'fileViewer.exportDaemonUnreachable': 'Daemon\'a ulaşılamadı. Lütfen tekrar deneyin.',
   'fileViewer.exportZip': 'ZIP olarak indir',
+  'fileViewer.exportProjectBundle': 'Sohbetlerle birlikte tüm proje (.zip)',
   'fileViewer.exportHtml': 'Tekil HTML olarak dışa aktar',
   'fileViewer.exportMd': 'Markdown olarak dışa aktar',
   'fileViewer.exportImage': 'Görsel olarak dışa aktar',

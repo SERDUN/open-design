@@ -43,6 +43,7 @@ import {
   type BuildDeckRenderInputOptions,
 } from './deck-export.js';
 import { readProjectFileVersion } from './project-file-versions.js';
+import { buildOpenDesignProjectBundle, importOpenDesignProjectBundle } from './project-bundle.js';
 import { authorizeReasoningEgress, sendReasoningEgressDenial } from './reasoning-egress.js';
 import { sandboxImportedProjectRootUnavailableReason } from './sandbox-mode.js';
 import { parseOrchestratorWorkspace } from './workspace-contract.js';
@@ -198,6 +199,44 @@ export function registerImportRoutes(app: Express, ctx: RegisterImportRoutesDeps
       }
     },
   );
+
+  // A whole project with its chats, as the archive route below packs it.
+  app.post('/api/import/project', importUpload.single('file'), async (req, res) => {
+    try {
+      if (!req.file) return sendApiError(res, 400, 'BAD_REQUEST', 'zip file required');
+      const createWorkspace = await authorizeCreatedProjectWorkspace(
+        req,
+        ctx.fetchProjectCreationWorkspaceDirectory,
+        {},
+        ctx.allowStaticDevWorkspaceContext === true,
+      );
+      if (!createWorkspace.ok) return sendCreatedProjectWorkspaceError(res, createWorkspace);
+      const originalName = req.file.originalname || 'Open Design project.zip';
+      if (!/\.zip$/i.test(originalName)) {
+        return sendApiError(res, 400, 'BAD_REQUEST', 'expected a .zip file');
+      }
+      res.json(await importOpenDesignProjectBundle({
+        db,
+        projectsRoot: PROJECTS_DIR,
+        buffer: await readFile(req.file.path),
+        originalName,
+        randomId,
+        validateSkillId: (id) => validateProjectSkillId(id),
+        validateDesignSystemId: (id) => validateProjectDesignSystemId(id),
+        onInsert: (id, now) => bindCreatedProjectToWorkspace(
+          (input) => ensureWorkspaceProject(db, input),
+          createWorkspace.context,
+          id,
+          now,
+        ),
+      }));
+    } catch (err: any) {
+      const code = err?.code === 'PROJECT_BUNDLE_UNSUPPORTED' ? 'PROJECT_BUNDLE_UNSUPPORTED' : 'BAD_REQUEST';
+      sendApiError(res, 400, code, String(err?.message || err));
+    } finally {
+      if (req.file?.path) fs.promises.unlink(req.file.path).catch(() => {});
+    }
+  });
 
   // Import an existing local folder as a project. The user picks a folder
   // and OD works inside it directly: every write goes to metadata.baseDir.
@@ -1381,6 +1420,19 @@ export function registerProjectExportRoutes(app: Express, ctx: RegisterProjectEx
       const root = typeof req.query?.root === 'string' ? req.query.root : '';
       if (!await authorizeExportRead(req, res, { allowNavigationQuery: true })) return;
       const project = getProject(db, req.params.id);
+      if (req.query?.includeConversations === '1') {
+        const { buffer } = await buildOpenDesignProjectBundle({
+          db,
+          projectsRoot: PROJECTS_DIR,
+          projectId: req.params.id,
+          metadata: project?.metadata,
+          root,
+        });
+        const filename = `${sanitizeArchiveFilename(project?.name || req.params.id) || 'project'}.zip`;
+        res.attachment(filename);
+        res.type('application/zip');
+        return res.send(buffer);
+      }
       const { stream, baseName } = await createProjectArchiveStream(
         PROJECTS_DIR,
         req.params.id,
