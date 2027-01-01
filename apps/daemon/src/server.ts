@@ -646,7 +646,8 @@ import { listProviderModels } from './integrations/provider-models.js';
 import { importClaudeDesignZip } from './design/index.js';
 
 import { buildDocumentPreview } from './document-preview.js';
-import { lintArtifact, renderFindingsForAgent } from './lint-artifact.js';
+import { renderFindingsForAgent } from './lint-artifact.js';
+import { runArtifactChecks } from './artifact-checks.js';
 import { loadCraftSections, resolveCraftRequirements } from './craft.js';
 import { skillCwdAliasSegment, stageActiveSkill } from './cwd-aliases.js';
 import { buildDesktopArtifactExportInput, buildDesktopPdfExportInput } from './pdf-export.js';
@@ -9132,7 +9133,7 @@ export async function startServer({
   };
   const artifactDeps = {
     sanitizeSlug,
-    lintArtifact,
+    runArtifactChecks,
     renderFindingsForAgent,
     validateArtifactManifestInput,
   };
