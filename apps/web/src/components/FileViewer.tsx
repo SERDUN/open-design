@@ -175,6 +175,7 @@ import {
   uploadProjectFiles,
   liveArtifactPreviewUrl,
   projectFileUrl,
+  projectImageUrl,
   projectRawUrl,
   renewProjectPreviewBaseScope,
   publishProjectFilePublic,
@@ -16963,6 +16964,7 @@ function HtmlViewer({
           }
         : { top: 12, right: 12, width: 320 }}
       onFloatingPositionChange={selectedManualEditTarget ? setManualEditPanelPosition : undefined}
+      imageUrl={(src) => projectImageUrl(projectId, file.name, src, workspaceContext)}
       onPickImage={async (pickedFile) => {
         const result = await uploadProjectFiles(projectId, [pickedFile], undefined, workspaceContext);
         const uploaded = result.uploaded[0];
