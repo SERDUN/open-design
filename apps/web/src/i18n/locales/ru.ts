@@ -3029,6 +3029,8 @@ export const ru: Dict = {
   'board.fit': 'Показать всё',
   'board.group': 'Сгруппировать',
   'board.groupName': 'Группа',
+  'board.alongside': 'Агент получит также соединённое стрелками: {items}',
+  'board.noteCount': 'заметок: {n}',
   'board.makeScreen': 'Сделать экран',
   'board.makeScreenPlaceholder': 'Что должно быть на экране? (необязательно)',
   'board.screenPrompt': 'Сделай страницу по {sources} и сохрани её новым файлом {target}. Сами эти файлы не меняй.',

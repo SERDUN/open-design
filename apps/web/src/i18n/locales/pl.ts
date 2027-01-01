@@ -3029,6 +3029,8 @@ export const pl: Dict = {
   'board.fit': 'Pokaż wszystko',
   'board.group': 'Grupuj',
   'board.groupName': 'Grupa',
+  'board.alongside': 'Agent dostanie też to, co łączą strzałki: {items}',
+  'board.noteCount': 'notatki: {n}',
   'board.makeScreen': 'Zrób ekran',
   'board.makeScreenPlaceholder': 'Co ma być na ekranie? (opcjonalnie)',
   'board.screenPrompt': 'Zaprojektuj stronę na podstawie {sources} i zapisz ją jako nowy plik {target}. Nie zmieniaj plików źródłowych.',

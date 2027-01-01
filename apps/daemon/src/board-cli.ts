@@ -19,6 +19,7 @@ import {
   moveToDesignBoardPage,
   normalizeDesignBoard,
   parseDesignBoardText,
+  relatedOnDesignBoard,
   removeDesignBoardItems,
   removeDesignBoardPage,
   type DesignBoardDocument,
@@ -39,6 +40,8 @@ export const BOARD_USAGE = `Usage:
                      way, without --frame and --title. It shows the file as it is now.
   od board remove  <projectId> <board> <file>
   od board connect <projectId> <board> <from file> <to file> [--label <text>]
+  od board related <projectId> <board> <file>
+                     The documents, sketches and notes that arrows connect to a file.
   od board note    <projectId> <board> (--prompt <text> | --prompt-file <path|->) [--x <n> --y <n>]
   od board shape   <projectId> <board> <rectangle|ellipse|line|text>
                      [--x <n> --y <n>] [--width <n> --height <n>] [--color <none|yellow|orange|red|pink|purple|blue|teal|green|gray>]
@@ -267,6 +270,15 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
           ],
         }));
         print(data, `[board] connected ${from} to ${to}`);
+        return 0;
+      }
+      case 'related': {
+        const [file] = rest;
+        if (!file) throw new BoardUsageError('a page, a document or a sketch is required');
+        const { board } = await read();
+        fileItemId(board, file);
+        const data = relatedOnDesignBoard(board, file);
+        print(data, [...data.files, ...data.texts.map((text) => `note: ${text}`)].join('\n') || 'Nothing is connected.');
         return 0;
       }
       case 'note': {

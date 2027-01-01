@@ -3243,6 +3243,8 @@ export const zhTW: Dict = {
   'board.fit': '顯示全部',
   'board.group': '群組',
   'board.groupName': '群組',
+  'board.alongside': '代理也會收到箭頭連接的內容:{items}',
+  'board.noteCount': '便箋:{n}',
   'board.makeScreen': '製作畫面',
   'board.makeScreenPlaceholder': '畫面上應該有什麼?(選填)',
   'board.screenPrompt': '根據 {sources} 設計一個頁面,並儲存為新檔案 {target}。不要修改來源檔案。',

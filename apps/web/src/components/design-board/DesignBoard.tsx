@@ -33,6 +33,7 @@ import {
   freeDesignBoardSpot,
   hasDesignBoardLabel,
   moveToDesignBoardPage,
+  relatedOnDesignBoard,
   removeDesignBoardItems,
   removeDesignBoardPage,
   type DesignBoardDocument,
@@ -1092,6 +1093,7 @@ export function DesignBoard({
     const attachments = 'saved' in card
       ? commentsToAttachments([{ ...card.saved, note: task }])
       : buildBoardCommentAttachments({ target: card.target, notes: [task] });
+    await refreshPictures(relatedTo([about.filePath]).files);
     const result = await onSendComments?.(attachments);
     if (!result || result.status === 'rejected') {
       setNotice(t('board.askFailed'));
@@ -1121,10 +1123,22 @@ export function DesignBoard({
     if (!base64) return null;
     return (await writeProjectBase64File(projectId, target, base64, workspaceContext))?.name ?? null;
   }
+  /** What goes along with a task about these files because arrows connect it. */
+  const relatedTo = (names: readonly string[]) => {
+    const found = names.map((name) => relatedOnDesignBoard(stored ?? whole!, name));
+    return {
+      files: [...new Set(found.flatMap(({ files: linked }) => linked))].filter((name) => fileByName.has(name) && !names.includes(name)),
+      notes: new Set(found.flatMap(({ texts }) => texts)).size,
+    };
+  };
+  const refreshPictures = (names: readonly string[]) => Promise.all((stored?.items ?? []).map((item) => (
+    item.type === 'file' && names.includes(item.file) && fileByName.has(item.file) ? saveSketchPicture(item).catch(() => null) : null
+  )));
   async function sendTasks(tasks: { prompt: string; files: string[] }[]): Promise<boolean> {
     if (!onSendTask || sending || tasks.length === 0) return false;
     setSending(true);
     try {
+      await refreshPictures(relatedTo(tasks.flatMap((task) => task.files)).files);
       for (const task of tasks) {
         if (!await onSendTask(task.prompt, task.files)) {
           setNotice(t('board.askFailed'));
@@ -1310,6 +1324,8 @@ export function DesignBoard({
     const next = session?.getState().board;
     if (next) setViewport(fitViewport(boardRect(designBoardPageView(next, pageId)), size));
   };
+  const askedAbout = [...presentScreens, ...(presentScreens.length === 0 ? presentCards : [])].map((item) => item.file);
+  const alongside = onSendTask && whole ? relatedTo(askedAbout) : { files: [], notes: 0 };
   const commonFrame = selectedScreens.every((screen) => screen.frame === selectedScreens[0]?.frame)
     ? selectedScreens[0]?.frame : undefined;
   const panning = tool === 'pan' || spaceHeld;
@@ -1970,6 +1986,16 @@ export function DesignBoard({
             ) : null}
             <Button variant="ghost" size="sm" onClick={removeSelection}>{t('board.remove')}</Button>
           </div>
+          {alongside.files.length > 0 || alongside.notes > 0 ? (
+            <p className={styles.alongside} dir="auto" data-testid="board-alongside">
+              {t('board.alongside', {
+                items: [
+                  ...alongside.files.map((name) => name.split('/').pop()!),
+                  ...(alongside.notes > 0 ? [t('board.noteCount', { n: alongside.notes })] : []),
+                ].join(', '),
+              })}
+            </p>
+          ) : null}
           {onSendTask && presentScreens.length > 0 ? (
             <form
               className={styles.ask}

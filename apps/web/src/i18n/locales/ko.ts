@@ -3029,6 +3029,8 @@ export const ko: Dict = {
   'board.fit': '전체 보기',
   'board.group': '그룹화',
   'board.groupName': '그룹',
+  'board.alongside': '화살표로 연결된 항목도 에이전트에 전달됩니다: {items}',
+  'board.noteCount': '메모: {n}',
   'board.makeScreen': '화면 만들기',
   'board.makeScreenPlaceholder': '화면에 무엇이 있어야 하나요? (선택)',
   'board.screenPrompt': '{sources}을(를) 바탕으로 페이지를 디자인하고 새 파일 {target}(으)로 저장하세요. 원본 파일은 변경하지 마세요.',

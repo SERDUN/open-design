@@ -3040,6 +3040,8 @@ export const fa: Dict = {
   'board.fit': 'نمایش همه',
   'board.group': 'گروه‌بندی',
   'board.groupName': 'گروه',
+  'board.alongside': 'عامل آنچه را با پیکان وصل است نیز می‌گیرد: {items}',
+  'board.noteCount': 'یادداشت‌ها: {n}',
   'board.makeScreen': 'ساخت صفحه',
   'board.makeScreenPlaceholder': 'روی صفحه چه باشد؟ (اختیاری)',
   'board.screenPrompt': 'بر اساس {sources} یک صفحه طراحی کن و آن را در فایل جدید {target} ذخیره کن. فایل‌های مبدأ را تغییر نده.',

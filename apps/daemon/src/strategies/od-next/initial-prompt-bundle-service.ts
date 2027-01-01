@@ -30,6 +30,7 @@ import {
 import { readMcpConfig, type McpServerConfig } from '../../mcp-config.js';
 import { isTokenExpired, readAllTokens } from '../../mcp-tokens.js';
 import { resolveProjectDir } from '../../projects.js';
+import { projectBoardContext } from '../../design/board-context.js';
 import { getSnapshot } from '../../plugins/snapshots.js';
 import { resolveOdNextStrategyRequestRecipeV2 } from '../../plugins/strategy-recipe.js';
 import { resolveExternalMcpServersForRun } from '../../run-tool-bundle.js';
@@ -80,6 +81,8 @@ export interface OdNextInitialPromptMeta {
   locale?: unknown;
   research?: ResearchInput;
   context?: unknown;
+  attachments?: unknown;
+  commentAttachments?: unknown;
   titleGeneration?: unknown;
   byokMediaDefaults?: unknown;
   mediaExecution?: unknown;
@@ -271,7 +274,10 @@ export function createOdNextInitialPromptBundleService(
       taskInputSnapshot,
       path.join(deps.runtimeDataDir, 'od-next-task-inputs'),
     );
-    const runContextPrompt = renderRunContextPrompt(context, project?.metadata);
+    const runContextPrompt = [
+      renderRunContextPrompt(context, project?.metadata),
+      await projectBoardContext(deps.projectsDir, project, meta.attachments, meta.commentAttachments),
+    ].filter(Boolean).join('\n\n');
     const runtimeToolPrompt = deps.createAgentRuntimeToolPrompt(
       deps.daemonUrl,
       projectRoot && projectId ? { token: 'available' } : null,

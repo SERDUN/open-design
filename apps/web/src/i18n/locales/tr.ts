@@ -3029,6 +3029,8 @@ export const tr: Dict = {
   'board.fit': 'Tümünü göster',
   'board.group': 'Grupla',
   'board.groupName': 'Grup',
+  'board.alongside': 'Ajan oklarla bağlı olanları da alır: {items}',
+  'board.noteCount': 'notlar: {n}',
   'board.makeScreen': 'Ekran oluştur',
   'board.makeScreenPlaceholder': 'Ekranda ne olmalı? (isteğe bağlı)',
   'board.screenPrompt': '{sources} temel alınarak bir sayfa tasarla ve {target} adlı yeni dosyaya kaydet. Kaynak dosyaları değiştirme.',

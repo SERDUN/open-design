@@ -3029,6 +3029,8 @@ export const fr: Dict = {
   'board.fit': 'Tout afficher',
   'board.group': 'Grouper',
   'board.groupName': 'Groupe',
+  'board.alongside': 'L\'agent reçoit aussi ce que les flèches relient : {items}',
+  'board.noteCount': 'notes : {n}',
   'board.makeScreen': 'Créer un écran',
   'board.makeScreenPlaceholder': 'Que doit contenir l\'écran ? (facultatif)',
   'board.screenPrompt': 'Crée une page à partir de {sources} et enregistre-la dans le nouveau fichier {target}. Ne modifie pas les fichiers sources.',

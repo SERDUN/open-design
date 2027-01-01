@@ -39,6 +39,11 @@ files, so editing a page never changes the board.
   cards as attachments, a sketch together with a PNG of it, and the name of the new
   page. The board keeps a place for that page (`awaited`) with an arrow from each
   source, and the page appears there when its file is written.
+- **What arrows mean to the agent.** When a page, document or sketch is attached to
+  a task, from the board, a comment or the chat, the daemon adds the documents,
+  sketches and notes that arrows connect to it, also through one another
+  (`apps/daemon/src/design/board-context.ts`). Arrows between pages are a flow and
+  add nothing. `od board related` prints the same list.
 - **New pages join by themselves** unless `autoAdd` is off. A page removed from
   the board is listed in `hiddenFiles` and stays off until it is added by hand.
 - **Variants** are named `<page>-variant-<n>.html` and are placed under their page.

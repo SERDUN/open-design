@@ -3029,6 +3029,8 @@ export const th: Dict = {
   'board.fit': 'แสดงทั้งหมด',
   'board.group': 'จัดกลุ่ม',
   'board.groupName': 'กลุ่ม',
+  'board.alongside': 'เอเจนต์จะได้รับสิ่งที่เชื่อมด้วยลูกศรด้วย: {items}',
+  'board.noteCount': 'โน้ต: {n}',
   'board.makeScreen': 'สร้างหน้าจอ',
   'board.makeScreenPlaceholder': 'ควรมีอะไรบนหน้าจอ (ไม่บังคับ)',
   'board.screenPrompt': 'ออกแบบหน้าจาก {sources} แล้วบันทึกเป็นไฟล์ใหม่ {target} โดยไม่แก้ไขไฟล์ต้นทาง',

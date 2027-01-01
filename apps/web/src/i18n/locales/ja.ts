@@ -3029,6 +3029,8 @@ export const ja: Dict = {
   'board.fit': '全体を表示',
   'board.group': 'グループ化',
   'board.groupName': 'グループ',
+  'board.alongside': '矢印でつながったものもエージェントに渡されます: {items}',
+  'board.noteCount': 'メモ: {n}',
   'board.makeScreen': '画面を作る',
   'board.makeScreenPlaceholder': '画面に何を入れますか?(任意)',
   'board.screenPrompt': '{sources} をもとにページをデザインし、新しいファイル {target} として保存してください。元のファイルは変更しないでください。',

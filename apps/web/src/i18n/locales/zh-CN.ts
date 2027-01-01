@@ -3232,6 +3232,8 @@ export const zhCN: Dict = {
   'board.fit': '显示全部',
   'board.group': '编组',
   'board.groupName': '编组',
+  'board.alongside': '智能体还会收到箭头连接的内容:{items}',
+  'board.noteCount': '便签:{n}',
   'board.makeScreen': '生成屏幕',
   'board.makeScreenPlaceholder': '屏幕上应该有什么?(可选)',
   'board.screenPrompt': '根据 {sources} 设计一个页面,并保存为新文件 {target}。不要修改源文件。',

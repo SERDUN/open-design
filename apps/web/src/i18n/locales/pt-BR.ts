@@ -3029,6 +3029,8 @@ export const ptBR: Dict = {
   'board.fit': 'Ver tudo',
   'board.group': 'Agrupar',
   'board.groupName': 'Grupo',
+  'board.alongside': 'O agente também recebe o que as setas ligam: {items}',
+  'board.noteCount': 'notas: {n}',
   'board.makeScreen': 'Criar uma tela',
   'board.makeScreenPlaceholder': 'O que deve haver na tela? (opcional)',
   'board.screenPrompt': 'Crie uma página a partir de {sources} e salve-a como o novo arquivo {target}. Não altere os arquivos de origem.',

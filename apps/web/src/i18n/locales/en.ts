@@ -3051,6 +3051,8 @@ export const en: Dict = {
   'board.fit': 'Fit to view',
   'board.group': 'Group',
   'board.groupName': 'Group',
+  'board.alongside': 'The agent also gets what arrows connect here: {items}',
+  'board.noteCount': 'notes: {n}',
   'board.makeScreen': 'Make a screen',
   'board.makeScreenPlaceholder': 'What should be on the screen? (optional)',
   'board.screenPrompt': 'Design a page from {sources} and save it as the new file {target}. Leave the source files unchanged.',

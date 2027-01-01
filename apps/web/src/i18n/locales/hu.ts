@@ -3029,6 +3029,8 @@ export const hu: Dict = {
   'board.fit': 'Összes megjelenítése',
   'board.group': 'Csoportosítás',
   'board.groupName': 'Csoport',
+  'board.alongside': 'Az ügynök a nyilakkal összekötötteket is megkapja: {items}',
+  'board.noteCount': 'jegyzetek: {n}',
   'board.makeScreen': 'Képernyő készítése',
   'board.makeScreenPlaceholder': 'Mi legyen a képernyőn? (nem kötelező)',
   'board.screenPrompt': 'Készíts egy oldalt ezek alapján: {sources}, és mentsd új fájlként: {target}. A forrásfájlokat ne módosítsd.',

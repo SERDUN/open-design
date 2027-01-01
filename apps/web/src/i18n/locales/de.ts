@@ -3040,6 +3040,8 @@ export const de: Dict = {
   'board.fit': 'Alles anzeigen',
   'board.group': 'Gruppieren',
   'board.groupName': 'Gruppe',
+  'board.alongside': 'Der Agent bekommt auch das per Pfeil Verbundene: {items}',
+  'board.noteCount': 'Notizen: {n}',
   'board.makeScreen': 'Screen erstellen',
   'board.makeScreenPlaceholder': 'Was soll auf dem Screen sein? (optional)',
   'board.screenPrompt': 'Gestalte eine Seite nach {sources} und speichere sie als neue Datei {target}. Lass die Quelldateien unverändert.',

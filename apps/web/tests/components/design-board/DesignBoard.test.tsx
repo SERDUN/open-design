@@ -90,6 +90,26 @@ describe('DesignBoard', () => {
     expect(onSendTask.mock.calls[0]![1]).toEqual(['docs/spec.md']);
   });
 
+  it('tells which connected files and notes go along with a task', async () => {
+    const board = addDesignBoardFileCard(addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']), 'docs/spec.md');
+    const [a, , spec] = board.items;
+    stubBoard({
+      ...board,
+      items: [...board.items, { type: 'note', id: 'n', x: 0, y: 2000, w: 200, h: 100, color: 'yellow', text: 'Fee first' }],
+      connectors: [{ id: 'c1', from: spec!.id, to: a!.id }, { id: 'c2', from: 'n', to: a!.id }],
+    });
+    const { container } = renderBoard({ files: [...pages, file('docs/spec.md', 'text')], onSendTask: vi.fn() });
+    const pick = (name: string) => {
+      fireEvent.pointerDown(container.querySelector(`[data-file="${name}"]`)!, { button: 0 });
+      fireEvent.pointerUp(screen.getByTestId('board-surface'));
+    };
+    await screen.findByTestId('board-surface');
+    pick('b.html');
+    expect(screen.queryByTestId('board-alongside')).toBeNull();
+    pick('a.html');
+    expect(screen.getByTestId('board-alongside').textContent).toContain('spec.md, notes: 1');
+  });
+
   it('sends one task per selected page, attached to that page', async () => {
     stubBoard(addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']));
     const onSendTask = vi.fn().mockResolvedValue(true);

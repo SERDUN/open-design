@@ -154,6 +154,9 @@ describe('project boards', () => {
       expect(await cli(['add', id, 'main', 'spec.md'], { frame: 'phone' })).toBe(2);
       expect(await cli(['connect', id, 'main', 'spec.md', 'a.html'])).toBe(0);
       expect((await read(id)).board.items.at(-1)).toMatchObject({ type: 'file', file: 'spec.md', x: -900 });
+      out.mockClear();
+      expect(await cli(['related', id, 'main', 'a.html'])).toBe(0);
+      expect(out).toHaveBeenCalledWith('spec.md\n');
       expect(await cli(['remove', id, 'main', 'a.html'])).toBe(0);
       expect((await read(id)).board).toMatchObject({ hiddenFiles: ['a.html', 'screens/b.html'], connectors: [] });
       expect(await cli(['remove', id, 'main', 'a.html'])).toBe(2);

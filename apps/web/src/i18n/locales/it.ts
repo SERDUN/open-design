@@ -3029,6 +3029,8 @@ export const it: Dict = {
   'board.fit': 'Mostra tutto',
   'board.group': 'Raggruppa',
   'board.groupName': 'Gruppo',
+  'board.alongside': 'L\'agente riceve anche ciò che è collegato con frecce: {items}',
+  'board.noteCount': 'note: {n}',
   'board.makeScreen': 'Crea una schermata',
   'board.makeScreenPlaceholder': 'Cosa deve esserci nella schermata? (facoltativo)',
   'board.screenPrompt': 'Progetta una pagina da {sources} e salvala come nuovo file {target}. Non modificare i file di origine.',

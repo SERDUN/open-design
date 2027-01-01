@@ -3040,6 +3040,8 @@ export const ar: Dict = {
   'board.fit': 'عرض الكل',
   'board.group': 'تجميع',
   'board.groupName': 'مجموعة',
+  'board.alongside': 'يحصل الوكيل أيضًا على ما تربطه الأسهم: {items}',
+  'board.noteCount': 'الملاحظات: {n}',
   'board.makeScreen': 'إنشاء شاشة',
   'board.makeScreenPlaceholder': 'ما الذي يجب أن تحتويه الشاشة؟ (اختياري)',
   'board.screenPrompt': 'صمّم صفحة بناءً على {sources} واحفظها كملف جديد {target}. لا تغيّر الملفات المصدر.',

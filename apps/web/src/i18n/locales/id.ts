@@ -3029,6 +3029,8 @@ export const id: Dict = {
   'board.fit': 'Tampilkan semua',
   'board.group': 'Kelompokkan',
   'board.groupName': 'Kelompok',
+  'board.alongside': 'Agen juga menerima yang terhubung panah: {items}',
+  'board.noteCount': 'catatan: {n}',
   'board.makeScreen': 'Buat layar',
   'board.makeScreenPlaceholder': 'Apa yang harus ada di layar? (opsional)',
   'board.screenPrompt': 'Rancang halaman dari {sources} dan simpan sebagai file baru {target}. Jangan ubah file sumbernya.',

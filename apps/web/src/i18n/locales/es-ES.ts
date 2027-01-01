@@ -3040,6 +3040,8 @@ export const esES: Dict = {
   'board.fit': 'Ver todo',
   'board.group': 'Agrupar',
   'board.groupName': 'Grupo',
+  'board.alongside': 'El agente recibe también lo unido con flechas: {items}',
+  'board.noteCount': 'notas: {n}',
   'board.makeScreen': 'Crear una pantalla',
   'board.makeScreenPlaceholder': '¿Qué debe haber en la pantalla? (opcional)',
   'board.screenPrompt': 'Diseña una página a partir de {sources} y guárdala como el nuevo archivo {target}. No cambies los archivos de origen.',
