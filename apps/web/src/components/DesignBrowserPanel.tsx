@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import type { BrowserConsoleEntry } from '@open-design/contracts';
 import {
   clearHostBrowserData,
   isOpenDesignHostAvailable,
@@ -245,7 +246,10 @@ type WebviewFaviconEvent = Event & {
 };
 
 type WebviewConsoleMessageEvent = Event & {
+  level?: number;
+  line?: number;
   message?: string;
+  sourceId?: string;
 };
 
 function isPromiseLike<T = unknown>(value: unknown): value is PromiseLike<T> {
@@ -293,6 +297,7 @@ interface DesignBrowserPanelProps {
 }
 
 export interface BrowserPageInfo {
+  consoleEntries?: BrowserConsoleEntry[];
   iconUrl?: string;
   title: string;
   url: string;
@@ -302,6 +307,7 @@ const EMPTY_URL = 'about:blank';
 const DESIGN_BROWSER_PARTITION = 'persist:open-design-design-browser';
 const HISTORY_LIMIT = DESIGN_BROWSER_HISTORY_LIMIT;
 const HISTORY_SUGGESTION_LIMIT = 20;
+const CONSOLE_ENTRY_LIMIT = 40;
 const EMPTY_PREVIEW_COMMENTS: PreviewComment[] = [];
 // Cap the resource-hint (`dns-prefetch`/`preconnect`) links we leave in <head>.
 // Hovering/typing origins used to accumulate them and their Set entries forever.
@@ -332,6 +338,27 @@ function localizedReferenceSiteDetail(
   t?: (key: keyof Dict) => string,
 ): string {
   return t ? t(referenceSiteDetailKey(site)) : site.detail;
+}
+
+function normalizeBrowserConsoleLevel(level?: number): BrowserConsoleEntry['level'] {
+  if (level === 3) return 'error';
+  if (level === 2) return 'warning';
+  if (level === 1) return 'info';
+  return 'verbose';
+}
+
+function sameConsoleEntries(a: BrowserConsoleEntry[], b: BrowserConsoleEntry[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (
+      a[i]?.message !== b[i]?.message
+      || a[i]?.level !== b[i]?.level
+      || a[i]?.line !== b[i]?.line
+      || a[i]?.sourceId !== b[i]?.sourceId
+      || a[i]?.timestamp !== b[i]?.timestamp
+    ) return false;
+  }
+  return true;
 }
 
 function initialBrowserState(initialUrl?: string, initialTitle?: string): {
@@ -981,6 +1008,7 @@ export function DesignBrowserPanel({
   });
   const [archiveElapsedSeconds, setArchiveElapsedSeconds] = useState(0);
   const [downloadAttentionNonce, setDownloadAttentionNonce] = useState<number | null>(null);
+  const [consoleEntries, setConsoleEntries] = useState<BrowserConsoleEntry[]>([]);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
   const chromeRef = useRef<HTMLDivElement | null>(null);
   const pickerRequestIdRef = useRef(0);
@@ -1037,6 +1065,23 @@ export function DesignBrowserPanel({
     registerBrandBrowser(projectId, browserTabId, handle);
     return () => registerBrandBrowser(projectId, browserTabId, null);
   }, [browserTabId, projectId, webviewNode, currentUrl, desktopHostAvailable]);
+
+  const clearConsoleEntries = useCallback(() => {
+    consoleBufferRef.current = [];
+    setConsoleEntries((current) => (current.length > 0 ? [] : current));
+  }, []);
+  const consoleBufferRef = useRef<BrowserConsoleEntry[]>([]);
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushConsoleBuffer = useCallback(() => {
+    flushTimerRef.current = null;
+    const buffer = consoleBufferRef.current;
+    if (buffer.length === 0) return;
+    consoleBufferRef.current = [];
+    setConsoleEntries((current) => {
+      const next = [...current, ...buffer].slice(-CONSOLE_ENTRY_LIMIT);
+      return sameConsoleEntries(current, next) ? current : next;
+    });
+  }, []);
   const assignWebviewNode = useCallback((node: HTMLWebViewElement | null) => {
     // Set `allowpopups` imperatively rather than as a JSX prop. React's DOM
     // renderer does not treat `allowpopups` as a known boolean attribute, so
@@ -1058,6 +1103,7 @@ export function DesignBrowserPanel({
     setAddressEditing(false);
     setNavigationStack(nextInitialState.navigationStack);
     setNavigationIndex(nextInitialState.navigationIndex);
+    setConsoleEntries([]);
     navigationStackRef.current = nextInitialState.navigationStack;
     navigationIndexRef.current = nextInitialState.navigationIndex;
     pendingLoadTargetRef.current = null;
@@ -1266,6 +1312,7 @@ export function DesignBrowserPanel({
     const nextUrl = normalizeBrowserAddress(rawAddress);
     warmBrowserOrigin(nextUrl);
     pendingLoadTargetRef.current = isHistoryUrl(nextUrl) ? nextUrl : null;
+    clearConsoleEntries();
     setCurrentUrl(nextUrl);
     setAddressValue(nextUrl === EMPTY_URL ? '' : nextUrl);
     setAddressEditing(false);
@@ -1280,7 +1327,7 @@ export function DesignBrowserPanel({
       recordNavigation(nextUrl);
     }
     if (nextUrl !== EMPTY_URL) loadWebviewUrl(nextUrl);
-  }, [commitHistory, loadWebviewUrl, recordNavigation]);
+  }, [clearConsoleEntries, commitHistory, loadWebviewUrl, recordNavigation]);
 
   useEffect(() => {
     if (!navigateRequest) return;
@@ -1371,10 +1418,18 @@ export function DesignBrowserPanel({
     const onNavigate = (event: Event) => {
       const navigationEvent = event as WebviewNavigationEvent;
       if (navigationEvent.isMainFrame === false) return;
+      if (event.type === 'did-navigate') clearConsoleEntries();
       const pendingTarget = pendingLoadTargetRef.current;
       const nextUrl = navigationEvent.url || safeGetWebviewUrl(node);
       const isPendingCommit = Boolean(pendingTarget && nextUrl && sameUrl(pendingTarget, nextUrl));
       syncFromWebview(nextUrl, undefined, { recordVisit: !isPendingCommit });
+    };
+    const onInPageNavigate = (event: Event) => {
+      const navigationEvent = event as WebviewNavigationEvent;
+      if (navigationEvent.isMainFrame === false) return;
+      const pendingTarget = pendingLoadTargetRef.current;
+      const nextUrl = navigationEvent.url || safeGetWebviewUrl(node);
+      syncFromWebview(nextUrl, undefined, { recordVisit: false });
     };
     const onTitle = (event: Event) => {
       const titleEvent = event as WebviewTitleEvent;
@@ -1389,31 +1444,53 @@ export function DesignBrowserPanel({
     const onFail = (event: Event) => {
       const navigationEvent = event as WebviewNavigationEvent;
       if (navigationEvent.isMainFrame === false) return;
+      clearConsoleEntries();
       setIsLoading(false);
       pendingLoadTargetRef.current = null;
       updateLoadingState(node);
+    };
+    const onConsoleMessage = (event: Event) => {
+      const consoleEvent = event as WebviewConsoleMessageEvent;
+      const message = consoleEvent.message?.trim();
+      if (!message || message.startsWith(ADD_IMAGE_TO_CHAT_MESSAGE)) return;
+      consoleBufferRef.current.push({
+        message,
+        level: normalizeBrowserConsoleLevel(consoleEvent.level),
+        ...(typeof consoleEvent.line === 'number' && Number.isFinite(consoleEvent.line) ? { line: consoleEvent.line } : {}),
+        ...(typeof consoleEvent.sourceId === 'string' && consoleEvent.sourceId.trim() ? { sourceId: consoleEvent.sourceId } : {}),
+        timestamp: Date.now(),
+      });
+      if (!flushTimerRef.current) {
+        flushTimerRef.current = setTimeout(flushConsoleBuffer, 250);
+      }
     };
 
     node.addEventListener('did-start-loading', onStart);
     node.addEventListener('did-stop-loading', onStop);
     node.addEventListener('did-navigate', onNavigate);
-    node.addEventListener('did-navigate-in-page', onNavigate);
+    node.addEventListener('did-navigate-in-page', onInPageNavigate);
     node.addEventListener('page-title-updated', onTitle);
     node.addEventListener('page-favicon-updated', onFavicon);
     node.addEventListener('did-fail-load', onFail);
     node.addEventListener('dom-ready', onStop);
+    node.addEventListener('console-message', onConsoleMessage);
     updateLoadingState(node);
     return () => {
       node.removeEventListener('did-start-loading', onStart);
       node.removeEventListener('did-stop-loading', onStop);
       node.removeEventListener('did-navigate', onNavigate);
-      node.removeEventListener('did-navigate-in-page', onNavigate);
+      node.removeEventListener('did-navigate-in-page', onInPageNavigate);
       node.removeEventListener('page-title-updated', onTitle);
       node.removeEventListener('page-favicon-updated', onFavicon);
       node.removeEventListener('did-fail-load', onFail);
       node.removeEventListener('dom-ready', onStop);
+      node.removeEventListener('console-message', onConsoleMessage);
+      if (flushTimerRef.current) {
+        clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
     };
-  }, [addressEditing, commitHistory, recordNavigation, updateCurrentNavigationTitle, updateLoadingState, webviewNode]);
+  }, [addressEditing, clearConsoleEntries, commitHistory, flushConsoleBuffer, recordNavigation, updateCurrentNavigationTitle, updateLoadingState, webviewNode]);
 
   const suggestions = useMemo(() => {
     const query = addressValue.trim().toLocaleLowerCase();
@@ -1560,11 +1637,12 @@ export function DesignBrowserPanel({
 
   useEffect(() => {
     onPageInfoChange?.({
+      ...(consoleEntries.length > 0 ? { consoleEntries } : {}),
       title: isBlank ? 'Browser' : pageTitle,
       url: isBlank ? '' : currentUrl,
       ...(!isBlank && pageIconUrl ? { iconUrl: pageIconUrl } : {}),
     });
-  }, [currentUrl, isBlank, onPageInfoChange, pageIconUrl, pageTitle]);
+  }, [consoleEntries, currentUrl, isBlank, onPageInfoChange, pageIconUrl, pageTitle]);
 
   useEffect(() => {
     pickerRequestIdRef.current += 1;
@@ -1594,6 +1672,22 @@ export function DesignBrowserPanel({
     }
     await copyText(text);
     setStatusMessage(t('designBrowser.status.urlCopied'));
+    setMenuOpen(false);
+  }
+
+  async function copyConsoleLog() {
+    if (consoleEntries.length === 0) {
+      setStatusMessage(t('designBrowser.status.consoleEmpty'));
+      return;
+    }
+    const text = consoleEntries.map((entry) => {
+      const parts = [entry.level?.toUpperCase() ?? 'LOG'];
+      if (entry.sourceId) parts.push(entry.sourceId);
+      if (typeof entry.line === 'number') parts.push(`line ${entry.line}`);
+      return `[${parts.join(' | ')}] ${entry.message}`;
+    }).join('\n');
+    await copyText(text);
+    setStatusMessage(t('designBrowser.status.consoleCopied'));
     setMenuOpen(false);
   }
 
@@ -2594,6 +2688,10 @@ export function DesignBrowserPanel({
               <button type="button" role="menuitem" onClick={copyCurrentUrl} disabled={isBlank}>
                 <Icon name="copy" size={14} />
                 {t('designBrowser.menu.copyUrl')}
+              </button>
+              <button type="button" role="menuitem" onClick={() => { void copyConsoleLog(); }} disabled={consoleEntries.length === 0}>
+                <Icon name="terminal" size={14} />
+                {t('designBrowser.menu.copyConsole')}
               </button>
               <button type="button" role="menuitem" onClick={openCurrentExternally} disabled={isBlank || !isHttpLikeUrl(currentUrl)}>
                 <Icon name="external-link" size={14} />

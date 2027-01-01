@@ -18,6 +18,7 @@ import { homeDesignBoard, isDesignBoardFileName } from '@open-design/contracts';
 import type { DesignSystemEditClickProps, TrackingArtifactKind, TrackingProjectKind } from '@open-design/contracts/analytics';
 import { isObservedShareFileSwitch, type ObservedPublicShareLink, type ObservedShareUpdateRequest } from './share/observed-public-share-link';
 import type { ShareLoginReturn } from './share/share-login-return';
+import type { BrowserConsoleEntry } from '@open-design/contracts';
 import { useAnalytics } from '../analytics/provider';
 import {
   trackFileManagerClick,
@@ -1184,6 +1185,7 @@ export interface BrowserAttentionRequest {
   action: 'download-page';
   nonce: number;
 }
+type BrowserConsoleEntriesByTab = Record<string, BrowserConsoleEntry[]>;
 type WorkspaceOrderedTab =
   | { id: string; kind: 'browser'; browserTab: BrowserWorkspaceTab }
   | { id: string; kind: 'file'; name: string };
@@ -1273,6 +1275,24 @@ function _formatBrowserTabUrl(url: string): string {
   } catch {
     return url;
   }
+}
+
+function sameBrowserConsoleEntries(
+  a: BrowserConsoleEntry[] | undefined,
+  b: BrowserConsoleEntry[] | undefined,
+): boolean {
+  if (!a?.length && !b?.length) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (
+      a[i]?.message !== b[i]?.message
+      || a[i]?.level !== b[i]?.level
+      || a[i]?.line !== b[i]?.line
+      || a[i]?.sourceId !== b[i]?.sourceId
+      || a[i]?.timestamp !== b[i]?.timestamp
+    ) return false;
+  }
+  return true;
 }
 
 function joinDisplayPath(root: string, child: string): string {
@@ -1543,6 +1563,7 @@ export function FileWorkspace({
   const [browserAttentionRequests, setBrowserAttentionRequests] = useState<
     Record<string, BrowserAttentionRequest>
   >({});
+  const [browserConsoleEntriesByTab, setBrowserConsoleEntriesByTab] = useState<BrowserConsoleEntriesByTab>({});
   // "+" launcher (file search + registry-driven create-new actions:
   // Side Chat, Terminal, Browser).
   const [launcherOpen, setLauncherOpen] = useState(false);
@@ -1866,6 +1887,7 @@ export function FileWorkspace({
   useEffect(() => {
     setBrowserTabs([]);
     setBrowserNavigateRequests({});
+    setBrowserConsoleEntriesByTab({});
     browserTabSequenceRef.current = 0;
     setLauncherOpen(false);
     sketchPreloadInFlightRef.current.clear();
@@ -2025,6 +2047,12 @@ export function FileWorkspace({
     const closingIndex = browserTabs.findIndex((tab) => tab.id === tabId);
     const nextTabs = browserTabs.filter((tab) => tab.id !== tabId);
     setBrowserTabs(nextTabs);
+    setBrowserConsoleEntriesByTab((current) => {
+      if (!(tabId in current)) return current;
+      const next = { ...current };
+      delete next[tabId];
+      return next;
+    });
     const nextActive =
       activeTab === tabId
         ? nextTabs[Math.min(Math.max(closingIndex, 0), nextTabs.length - 1)]?.id ?? DESIGN_FILES_TAB
@@ -2067,10 +2095,20 @@ export function FileWorkspace({
       }
       return nextTab;
     });
+    const nextConsoleEntries = info.consoleEntries ?? [];
+    const previousConsoleEntries = browserConsoleEntriesByTab[tabId];
+    if (!changed && sameBrowserConsoleEntries(previousConsoleEntries, nextConsoleEntries)) return;
+    if (changed) setBrowserTabs(nextTabs);
+    setBrowserConsoleEntriesByTab((current) => {
+      if (sameBrowserConsoleEntries(current[tabId], nextConsoleEntries)) return current;
+      const next = { ...current };
+      if (nextConsoleEntries.length > 0) next[tabId] = nextConsoleEntries;
+      else delete next[tabId];
+      return next;
+    });
     if (!changed) return;
-    setBrowserTabs(nextTabs);
     onTabsStateChange(workspaceTabsState(persistedTabs, activeTab, nextTabs));
-  }, [activeTab, browserTabs, onTabsStateChange, persistedTabs]);
+  }, [activeTab, browserConsoleEntriesByTab, browserTabs, onTabsStateChange, persistedTabs]);
 
   function activatePending(name: string) {
     // Pending sketches are not in tabsState.tabs — flip the local
@@ -3666,6 +3704,7 @@ export function FileWorkspace({
         kind: 'browser',
         label,
         tabId: tab.id,
+        ...(browserConsoleEntriesByTab[tab.id]?.length ? { browserConsoleEntries: browserConsoleEntriesByTab[tab.id] } : {}),
         ...(tab.title ? { title: tab.title } : {}),
         ...(url ? { url } : {}),
       };
@@ -3714,6 +3753,7 @@ export function FileWorkspace({
     activeFile,
     activeLiveArtifact,
     activeTab,
+    browserConsoleEntriesByTab,
     browserTabs,
     conversations,
     designFilesTabIsEmpty,
@@ -3895,6 +3935,7 @@ export function FileWorkspace({
           kind: 'browser',
           label,
           tabId: tab.id,
+          ...(browserConsoleEntriesByTab[tab.id]?.length ? { browserConsoleEntries: browserConsoleEntriesByTab[tab.id] } : {}),
           ...(tab.title ? { title: tab.title } : {}),
           ...(url ? { url } : {}),
         });
@@ -3954,6 +3995,7 @@ export function FileWorkspace({
 
     return out;
   }, [
+    browserConsoleEntriesByTab,
     browserTabs,
     conversations,
     designSystemProject,
