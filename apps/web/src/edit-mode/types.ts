@@ -232,6 +232,12 @@ export interface ManualEditDropPointMessage {
   scaleY: number;
 }
 
+/** Undo/redo chord pressed while keyboard focus was inside the preview iframe. */
+export interface ManualEditHistoryShortcutMessage {
+  type: 'od-edit-history-shortcut';
+  action: 'undo' | 'redo';
+}
+
 export type ManualEditBridgeMessage =
   | ManualEditResizeCommitMessage
   | ManualEditManyStylesMessage
@@ -246,7 +252,8 @@ export type ManualEditBridgeMessage =
   | ManualEditPreviewAppliedMessage
   | ManualEditTextCommitMessage
   | ManualEditTextSessionMessage
-  | ManualEditDragCommitMessage;
+  | ManualEditDragCommitMessage
+  | ManualEditHistoryShortcutMessage;
 
 export const MANUAL_EDIT_STYLE_PROPS: readonly (keyof ManualEditStyles)[] = [
   'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'letterSpacing',
