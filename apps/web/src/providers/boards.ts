@@ -1,6 +1,7 @@
 import type {
   DesignBoardDocument,
   DesignBoardResponse,
+  DesignBoardStartResponse,
   SaveDesignBoardRequest,
   SaveDesignBoardResponse,
   WorkspaceCollabContext,
@@ -40,6 +41,16 @@ export function fetchDesignBoard(
     `/api/projects/${encodeURIComponent(projectId)}/board?path=${encodeURIComponent(path)}`,
     workspaceContext,
   );
+}
+
+/** What a new board starts with, or how a Claude Design canvas lays the project out. */
+export function fetchDesignBoardStart(
+  projectId: string,
+  canvas: string | null,
+  workspaceContext?: WorkspaceCollabContext | null,
+): Promise<DesignBoardStartResponse> {
+  const query = canvas ? `?canvas=${encodeURIComponent(canvas)}` : '';
+  return boardRequest(`/api/projects/${encodeURIComponent(projectId)}/board/start${query}`, workspaceContext);
 }
 
 export function saveDesignBoard(

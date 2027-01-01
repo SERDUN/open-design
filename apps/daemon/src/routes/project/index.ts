@@ -133,7 +133,7 @@ import {
 import { auditDesignSystemPackage } from '../../tools-connectors-cli.js';
 import { parseOrchestratorWorkspace } from '../../workspace-contract.js';
 import { registerProjectConversationRoutes } from './conversations.js';
-import { designBoardFileKind } from '@open-design/contracts';
+import { designBoardFileKind, isDesignBoardFileName } from '@open-design/contracts';
 import { registerProjectBoardRoutes, renameFileOnBoards } from './boards.js';
 import { workspaceProjectGroupCountProperties } from './analytics.js';
 import type { ProjectCommentWorkspaceContextResolution } from './comments.js';
@@ -8301,7 +8301,7 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
       } catch (error) {
         console.warn('[chat-artifacts] rename bookkeeping failed', error);
       }
-      if (designBoardFileKind(result.oldName)) {
+      if (designBoardFileKind(result.oldName) || isDesignBoardFileName(result.oldName)) {
         await renameFileOnBoards(boardFiles, project, result.oldName, result.newName)
           .catch((error) => console.warn('[boards] rename bookkeeping failed', error));
       }

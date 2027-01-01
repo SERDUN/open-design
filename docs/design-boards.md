@@ -35,6 +35,13 @@ files, so editing a page never changes the board.
   plus menu or with `od board add`, never by themselves. A card shows the file as
   it is now; a double-click opens the file in its own editor. Arrows, groups,
   duplicating and the PNG export work as for pages, the PDF holds screens only.
+- **The board is the front page.** A project that has a board opens on it unless a
+  tab was left open. A new board is laid out as the project's Claude Design
+  `canvas.json`, of either generation; without one it takes the pages in rows and
+  leaves out `index.html` or `project.html` when that is only a list of links
+  (`apps/daemon/src/design/board-start.ts`). The plus menu lays an existing board out
+  as a canvas in one undoable step, `od board create --replace` keeps a copy.
+- **Links** (`type: "link"`) open another board of the project or another project.
 - **Making a screen from a document or a sketch.** The agent gets the selected
   cards as attachments, a sketch together with a PNG of it, and the name of the new
   page. The board keeps a place for that page (`awaited`) with an arrow from each

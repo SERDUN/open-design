@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { Button } from '@open-design/components';
 import { createPortal } from 'react-dom';
-import { addNewDesignBoardScreens, emptyDesignBoard, isDesignBoardFileName } from '@open-design/contracts';
+import { homeDesignBoard, isDesignBoardFileName } from '@open-design/contracts';
 import type { DesignSystemEditClickProps, TrackingArtifactKind, TrackingProjectKind } from '@open-design/contracts/analytics';
 import { isObservedShareFileSwitch, type ObservedPublicShareLink, type ObservedShareUpdateRequest } from './share/observed-public-share-link';
 import type { ShareLoginReturn } from './share/share-login-return';
@@ -59,7 +59,7 @@ import { downloadDesignSystemArchive, downloadProjectArchive } from '../runtime/
 import { finalizeBrandProject } from '../runtime/brands';
 import { deriveFileOps, type FileOpEntry } from '../runtime/file-ops';
 import { parseDesignMd } from '../runtime/design-md-parse';
-import { saveDesignBoard } from '../providers/boards';
+import { fetchDesignBoardStart, saveDesignBoard } from '../providers/boards';
 import { DesignBoard } from './design-board/DesignBoard';
 import {
   deleteBrandImage,
@@ -1713,10 +1713,7 @@ export function FileWorkspace({
   );
 
   // The board behind the pinned Board tab. Any further boards are ordinary tabs.
-  const homeBoard = useMemo(() => {
-    const names = visibleFiles.flatMap((file) => (isDesignBoardFileName(file.name) ? [file.name] : [])).sort();
-    return names.find((name) => name === 'main.board.json') ?? names[0] ?? null;
-  }, [visibleFiles]);
+  const homeBoard = useMemo(() => homeDesignBoard(visibleFiles.map((file) => file.name)), [visibleFiles]);
   const [boardFocus, setBoardFocus] = useState<string | null>(null);
   const clearBoardFocus = useCallback(() => setBoardFocus(null), []);
   const boardOpeningRef = useRef(false);
@@ -2844,11 +2841,11 @@ export function FileWorkspace({
     let target = `${prefix}main.board.json`;
     for (let index = 2; taken.has(target.toLowerCase()); index += 1) target = `${prefix}main-${index}.board.json`;
     try {
-      const pages = visibleFiles.filter((file) => file.kind === 'html').map((file) => file.name);
+      const { board } = await fetchDesignBoardStart(projectId, null, workspaceContext);
       const saved = await saveDesignBoard(
         projectId,
         target,
-        addNewDesignBoardScreens(emptyDesignBoard(), pages),
+        board,
         null,
         workspaceContext,
       );

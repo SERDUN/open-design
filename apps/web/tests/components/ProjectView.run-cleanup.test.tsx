@@ -398,6 +398,12 @@ describe('terminal replay artifact recovery', () => {
 });
 
 describe('selectPrimaryProjectFile', () => {
+  it('opens the board before any page', () => {
+    const file = (name: string, kind: ProjectFile['kind']) => ({ name, kind, size: 1, mtime: 1, mime: '' }) as ProjectFile;
+    const board = file('main.board.json', 'code');
+    expect(selectPrimaryProjectFile([file('index.html', 'html'), board])).toBe(board);
+  });
+
   it('prefers explicit primary manifests over newer renderable files', () => {
     const newer = projectFile('preview.html', 'html', 2_000);
     const primary = projectFile('index.html', 'html', 1_000, {

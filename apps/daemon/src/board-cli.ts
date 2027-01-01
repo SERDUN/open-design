@@ -9,6 +9,7 @@ import {
   DESIGN_BOARD_TEXT_SIZE,
   addDesignBoardPage,
   addDesignBoardFileCard,
+  addDesignBoardLink,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
   designBoardFileKind,
@@ -25,6 +26,7 @@ import {
   type DesignBoardDocument,
   type DesignBoardFrame,
   type DesignBoardResponse,
+  type DesignBoardStartResponse,
   type DesignBoardsResponse,
   type SaveDesignBoardResponse,
 } from '@open-design/contracts';
@@ -32,8 +34,14 @@ import {
 export const BOARD_USAGE = `Usage:
   od board list    <projectId>
   od board read    <projectId> <board>
-  od board create  <projectId> <board> [--empty]
-                     A new board starts with every HTML page of the project.
+  od board create  <projectId> <board> [--empty] [--canvas <path>] [--replace]
+                     A new board is laid out as the project's Claude Design canvas.json.
+                     Without one it starts with every HTML page, lists of links left out.
+                     --canvas picks one of several canvases. --replace lays an existing
+                     board out anew and keeps the old one as <board>-before.
+  od board link    <projectId> <board> (--to-board <board> | --to-project <projectId>) [--title <text>]
+                     [--x <n> --y <n>] [--width <n> --height <n>]
+                     A card that opens another board or project.
   od board add     <projectId> <board> <page.html> [--x <n> --y <n>] [--width <n> --height <n>]
                      [--frame <none|phone|tablet|desktop|browser>] [--title <text>]
                      A document (.md) or a sketch (.sketch.json, .svg) can be added the same
@@ -54,7 +62,7 @@ export const BOARD_USAGE = `Usage:
                      A new project from an exported Claude Design canvas.
   od board write   <projectId> <board> [--expected-revision <revision>] < board.json
 
-add, note and shape take --page <name> on a board with pages; without it they use
+add, link, note and shape take --page <name> on a board with pages; without it they use
 the first page.
 
 <board> may omit the ${DESIGN_BOARD_FILE_SUFFIX} suffix.
@@ -68,9 +76,9 @@ Common options:
 
 export const BOARD_STRING_FLAGS = new Set([
   'daemon-url', 'workspace', 'workspace-member', 'x', 'y', 'width', 'height', 'frame', 'title',
-  'label', 'prompt', 'prompt-file', 'expected-revision', 'color', 'text-size', 'page',
+  'label', 'prompt', 'prompt-file', 'expected-revision', 'color', 'text-size', 'page', 'canvas', 'to-board', 'to-project',
 ]);
-export const BOARD_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'empty', 'arrow']);
+export const BOARD_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'empty', 'arrow', 'replace']);
 
 /** How often a read-modify-write starts over when someone else saved first. */
 const MAX_ATTEMPTS = 5;
@@ -170,10 +178,10 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
     if (!boardName) throw new BoardUsageError('a board name is required');
     const path = isDesignBoardFileName(boardName) ? boardName : `${boardName}${DESIGN_BOARD_FILE_SUFFIX}`;
     const read = () => request<DesignBoardResponse>(`${api}/board?path=${encodeURIComponent(path)}`);
-    const save = (board: DesignBoardDocument, expectedRevision: string | null) => (
+    const save = (board: DesignBoardDocument, expectedRevision: string | null, to = path) => (
       request<SaveDesignBoardResponse>(`${api}/board`, {
         method: 'PUT',
-        body: JSON.stringify({ path, board, expectedRevision }),
+        body: JSON.stringify({ path: to, board, expectedRevision }),
       })
     );
     /** Re-read and re-apply on a conflict, so a parallel save is never lost. */
@@ -205,14 +213,39 @@ export async function runBoardCommand({ positionals, flags, baseUrl, headers }: 
       case 'create': {
         let board = emptyDesignBoard();
         if (!flags.empty) {
-          const { files } = await request<{ files: { name: string; kind: string }[] }>(`${api}/files`);
-          board = addNewDesignBoardScreens(
-            board,
-            files.filter((file) => file.kind === 'html').map((file) => file.name),
-          );
+          const canvas = typeof flags.canvas === 'string' ? `?canvas=${encodeURIComponent(flags.canvas)}` : '';
+          board = (await request<DesignBoardStartResponse>(`${api}/board/start${canvas}`)).board;
         }
-        const data = await save(board, null);
-        print(data, `[board] created ${data.path} with ${data.board.items.length} screens`);
+        let revision: string | null = null;
+        if (flags.replace) {
+          const old = await read();
+          const { boards } = await request<DesignBoardsResponse>(`${api}/boards`);
+          const base = `${path.slice(0, -DESIGN_BOARD_FILE_SUFFIX.length)}-before`;
+          let copy = `${base}${DESIGN_BOARD_FILE_SUFFIX}`;
+          for (let index = 2; boards.some((entry) => entry.path === copy); index += 1) copy = `${base}-${index}${DESIGN_BOARD_FILE_SUFFIX}`;
+          await save(old.board, null, copy);
+          console.error(`[board] the old board is kept as ${copy}`);
+          revision = old.revision;
+        }
+        const data = await save(board, revision);
+        print(data, `[board] created ${data.path} with ${data.board.items.filter((item) => item.type === 'screen').length} screens`);
+        return 0;
+      }
+      case 'link': {
+        const [toBoard, toProject] = [flags['to-board'], flags['to-project']];
+        if ((typeof toBoard === 'string') === (typeof toProject === 'string')) {
+          throw new BoardUsageError('exactly one of --to-board and --to-project is required');
+        }
+        const to = typeof toBoard === 'string'
+          ? { board: isDesignBoardFileName(toBoard) ? toBoard : `${toBoard}${DESIGN_BOARD_FILE_SUFFIX}` }
+          : { project: String(toProject) };
+        const title = typeof flags.title === 'string' ? flags.title : '';
+        const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((name) => numberFlag(flags, name));
+        const data = await update((board) => addDesignBoardLink(board, to, title, {
+          ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}),
+          ...(w !== undefined ? { w } : {}), ...(h !== undefined ? { h } : {}), ...wantedPage(board),
+        }));
+        print(data, `[board] ${data.path} leads to ${'board' in to ? to.board : to.project}`);
         return 0;
       }
       case 'add': {

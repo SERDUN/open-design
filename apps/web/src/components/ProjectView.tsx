@@ -91,7 +91,7 @@ import {
   strategyTaskRunIndex,
 } from '../runtime/strategy-question-continuation';
 import { acknowledgeProjectCompletion, useProjectRunSummaries } from '../hooks/useProjectRunStatuses';
-import { isDesignBoardFileName } from '@open-design/contracts';
+import { homeDesignBoard, isDesignBoardFileName } from '@open-design/contracts';
 import {
   eventsEndedByAskingUser,
   isTodoWriteToolName,
@@ -15711,12 +15711,15 @@ export function selectPrimaryProjectFile(
           file.path
           && normalizedExcludedFileNames.has(normalizeProjectFileName(file.path))
         ),
-    )
+    );
+  // A board is the project's table of contents, so it comes before any page.
+  const home = homeDesignBoard(candidates.map((file) => file.name));
+  if (home) return candidates.find((file) => file.name === home) ?? null;
+  const ranked = candidates
     .map((file) => ({ file, rank: primaryProjectFileRank(file) }))
     .filter((candidate) => Number.isFinite(candidate.rank));
-  if (candidates.length === 0) return null;
-  candidates.sort((a, b) => a.rank - b.rank || b.file.mtime - a.file.mtime);
-  return candidates[0]?.file ?? null;
+  ranked.sort((a, b) => a.rank - b.rank || b.file.mtime - a.file.mtime);
+  return ranked[0]?.file ?? null;
 }
 
 function isProcessArtifactFile(name: string): boolean {

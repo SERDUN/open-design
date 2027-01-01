@@ -110,6 +110,28 @@ describe('project boards', () => {
     expect(after.items).toHaveLength(2);
   });
 
+  it('links boards and lays one out anew without losing the old one', async () => {
+    const id = await createProject();
+    await post(`/api/projects/${id}/files`, { name: 'a.html', content: '<p>a</p>' });
+    await post(`/api/projects/${id}/files`, { name: 'canvas.json', content: JSON.stringify({ artboards: [{ file: 'a.html', x: 7, y: 9, w: 300, h: 200 }], annotations: [] }) });
+    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const cli = (positionals: string[], flags = {}) => runBoardCommand({ positionals, flags, baseUrl, headers: {} });
+      expect(await cli(['create', id, 'main'], { empty: true })).toBe(0);
+      expect(await cli(['create', id, 'main'])).not.toBe(0);
+      expect(await cli(['create', id, 'main'], { replace: true })).toBe(0);
+      expect((await read(id)).board.items).toMatchObject([{ file: 'a.html', x: 7, y: 9, w: 300 }]);
+      expect(await cli(['link', id, 'main'], { 'to-board': 'main-before', title: 'Before' })).toBe(0);
+      expect(await cli(['link', id, 'main'], { 'to-board': 'x', 'to-project': 'y' })).toBe(2);
+      expect((await post(`/api/projects/${id}/files/rename`, { from: 'main-before.board.json', to: 'old.board.json' })).status).toBe(200);
+      expect((await read(id)).board.items.at(-1)).toMatchObject({ type: 'link', board: 'old.board.json', title: 'Before' });
+    } finally {
+      write.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   it('follows a document rename', async () => {
     const id = await createProject();
     await post(`/api/projects/${id}/files`, { name: 'spec.md', content: '# Spec' });

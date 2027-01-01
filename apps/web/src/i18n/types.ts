@@ -3935,6 +3935,14 @@ export interface Dict {
   'board.fit': string;
   'board.group': string;
   'board.groupName': string;
+  'board.linksHeading': string;
+  'board.screensHeading': string;
+  'board.linkProject': string;
+  'board.linkToBoard': string;
+  'board.linkToProject': string;
+  'board.arrangeCanvas': string;
+  'board.arranged': string;
+  'board.arrangeFailed': string;
   'board.alongside': string;
   'board.noteCount': string;
   'board.makeScreen': string;

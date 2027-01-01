@@ -6,6 +6,8 @@ import {
   moveToDesignBoardPage,
   removeDesignBoardPage,
   addDesignBoardFileCard,
+  addDesignBoardLink,
+  homeDesignBoard,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
   awaitDesignBoardScreen,
@@ -119,6 +121,23 @@ describe('design board placement', () => {
     const arrived = screen(addNewDesignBoardScreens({ ...waiting, autoAdd: false }, ['spec.html']), 'spec.html');
     expect(arrived).toEqual({ ...place, awaited: undefined });
     expect(removeDesignBoardItems(waiting, new Set([place.id])).hiddenFiles).toEqual([]);
+  });
+
+  it('leads to boards and projects, one link each, and follows a renamed board', () => {
+    const once = addDesignBoardLink(addDesignBoardLink(two, { board: 'flows/pay.board.json' }, 'Pay'), { project: 'kit-1' }, 'Kit');
+    expect(once.items.slice(-2)).toMatchObject([{ type: 'link', board: 'flows/pay.board.json' }, { type: 'link', project: 'kit-1', title: 'Kit' }]);
+    expect(addDesignBoardLink(once, { project: 'kit-1' }, 'Again')).toBe(once);
+    expect(parseDesignBoard(JSON.parse(serializeDesignBoard(once)))).toEqual({ board: once, skipped: 0 });
+    expect(renameDesignBoardFile(once, 'flows/pay.board.json', 'pay.board.json').items.at(-2)).toMatchObject({ board: 'pay.board.json' });
+    for (const to of [{ board: 'a.html' }, { board: '../x.board.json' }, { project: '../x' }, { project: '' }]) {
+      expect(() => addDesignBoardLink(two, to, 'x')).toThrow();
+    }
+  });
+
+  it('opens a project on its main board', () => {
+    expect(homeDesignBoard(['a.html', 'b.board.json', 'main.board.json'])).toBe('main.board.json');
+    expect(homeDesignBoard(['z.board.json', 'b.board.json'])).toBe('b.board.json');
+    expect(homeDesignBoard(['a.html'])).toBeNull();
   });
 
   it('takes no other files and no paths outside the project as cards', () => {

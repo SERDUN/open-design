@@ -6,6 +6,7 @@ import {
   serializeDesignBoard,
   designBoardScreenId,
   isDesignBoardPath,
+  type DesignBoardDocument,
   type DesignBoardNoteColor,
 } from '@open-design/contracts';
 import { DC_PAGE_RUNTIME } from './dc-page-runtime.js';
@@ -75,6 +76,7 @@ function boardItem(id: string, note: Entry): Entry | null {
   if (text || note.kind === undefined) {
     const width = w ?? 280;
     const size = textSize(note.size, NOTE_TEXT);
+    if (note.plain === true) return { ...base, type: 'shape', shape: 'text', w: width, h: noteHeight(text, width, size), text, textSize: size, color: 'none' };
     return { ...base, type: 'note', w: width, h: Math.max(h ?? 0, noteHeight(text, width, size)), text, textSize: size, color: color(note.fill, 'yellow') };
   }
   const ink = color(note.color, 'gray');
@@ -97,6 +99,87 @@ function boardItem(id: string, note: Entry): Entry | null {
   }
   const shape = { rect: 'rectangle', oval: 'ellipse' }[String(note.kind)];
   return shape ? { ...base, type: 'shape', shape, w, h, text: '', color: ink } : null;
+}
+
+/** The size and width every text of an older canvas was given at first. */
+const OLDER_DEFAULT = { size: 24, w: 240 };
+/** A comfortable line for text that never got a width of its own. */
+const TEXT_LINE = 1_200;
+
+function olderNote(note: Entry): Entry {
+  if (note.size !== OLDER_DEFAULT.size || note.w !== OLDER_DEFAULT.w) return note;
+  // The canvas drew titles large and let text run on, whatever these say.
+  if (note.kind === 'title1') return { ...note, size: undefined };
+  const text = typeof note.text === 'string' ? note.text : '';
+  return { ...note, plain: note.fill === undefined, w: Math.min(TEXT_LINE, Math.ceil(text.length * OLDER_DEFAULT.size * LETTER) + 40) };
+}
+
+/**
+ * A board laid out as a Claude Design canvas: its artboards among `names` become
+ * screens, and its pages, titles, notes, simple shapes and sections are kept.
+ * `dir` is where the canvas and its pages are in the project.
+ */
+export function boardFromCanvas(canvas: Entry, names: readonly string[], dir = ''): DesignBoardDocument {
+  const isPage = (name: string) => /\.html?$/i.test(name);
+  const known = new Set(names);
+  // Older canvases list artboards and annotations; newer ones key them by name.
+  const older = Array.isArray(canvas.artboards);
+  const listed = (value: unknown, key: string) => (Array.isArray(value) ? value : [])
+    .filter(isEntry).map((entry, index): [string, Entry] => [String(entry[key] ?? `${key}-${index}`), entry]);
+  const screens = (older ? listed(canvas.artboards, 'file') : entries(canvas.boards))
+    .map(([name, screen]): [string, Entry] => [dir ? path.posix.join(dir, name) : name, screen])
+    .filter(([name]) => known.has(name) && isPage(name));
+  const places = new Map((Array.isArray(canvas.order) ? canvas.order : []).map((name, index) => [dir ? path.posix.join(dir, String(name)) : name, index]));
+  const place = (name: string) => (places.get(name) ?? places.size);
+  screens.sort(([a], [b]) => place(a) - place(b));
+  const onBoard = new Set(screens.map(([name]) => name));
+
+  // An entry without a page, or with an unknown one, is on the first.
+  const pages = (Array.isArray(canvas.pages) ? canvas.pages : []).filter(isEntry);
+  const pageOf = (entry: Entry) => (pages.some((page) => page.id === entry.page) ? entry.page : pages[0]?.id);
+  const notes = older ? listed(canvas.annotations, 'id').map(([id, note]): [string, Entry] => [id, olderNote(note)]) : entries(canvas.notes);
+  const items = [
+    ...screens.map(([file, screen]): Entry => ({
+      type: 'screen',
+      id: designBoardScreenId(file),
+      file,
+      frame: 'none',
+      x: number(screen.x) ?? 0,
+      y: number(screen.y) ?? 0,
+      w: number(screen.w) ?? 1280,
+      h: number(screen.h) ?? 800,
+      ...(typeof screen.title === 'string' ? { title: screen.title } : {}),
+      ...(typeof screen.page === 'string' ? { page: screen.page } : {}),
+    })),
+    ...notes.flatMap(([id, note]): Entry[] => {
+      const item = boardItem(id, note);
+      return item ? [item] : [];
+    }),
+  ];
+
+  // A section holds what has its middle inside it, on the same page.
+  const groups = notes.filter(([, note]) => note.kind === 'section' && !note.text).flatMap(([id, note]) => {
+    const [x, y, w, h] = [note.x, note.y, note.w, note.h].map((value) => number(value) ?? 0) as [number, number, number, number];
+    const inside = items.filter((item) => {
+      const middle = { x: Number(item.x) + Number(item.w) / 2, y: Number(item.y) + Number(item.h) / 2 };
+      return pageOf(item) === pageOf(note) && middle.x > x && middle.x < x + w && middle.y > y && middle.y < y + h;
+    });
+    for (const item of inside) item.groupId ??= id;
+    return inside.length > 0 ? [{ id, title: typeof note.name === 'string' ? note.name : '' }] : [];
+  });
+
+  return parseDesignBoard({
+    ...emptyDesignBoard(),
+    pages,
+    hiddenFiles: names.filter((name) => isPage(name) && !onBoard.has(name)),
+    items,
+    groups,
+  }).board;
+}
+
+export function readCanvas(text: string): Entry | null {
+  const canvas = readJson(Buffer.from(text, 'utf8'));
+  return isEntry(canvas) && (Array.isArray(canvas.artboards) || isEntry(canvas.boards)) ? canvas : null;
 }
 
 const readJson = (body: Buffer): unknown => {
@@ -138,59 +221,14 @@ export function importClaudeCanvas(input: readonly ImportedFile[]): ClaudeCanvas
     if (!files.has(runtime)) files.set(runtime, Buffer.from(DC_PAGE_RUNTIME, 'utf8'));
   }
 
-  const isPage = (name: string) => /\.html?$/i.test(name);
-  const screens = entries(canvas.boards).filter(([name]) => files.has(name) && isPage(name));
-  const order = Array.isArray(canvas.order) ? canvas.order : [];
-  const place = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
-  screens.sort(([a], [b]) => place(a) - place(b));
-  const onBoard = new Set(screens.map(([name]) => name));
-
-  // An entry without a page, or with an unknown one, is on the first.
-  const pages = (Array.isArray(canvas.pages) ? canvas.pages : []).filter(isEntry);
-  const pageOf = (entry: Entry) => (pages.some((page) => page.id === entry.page) ? entry.page : pages[0]?.id);
-  const notes = entries(canvas.notes);
-  const items = [
-    ...screens.map(([file, screen]): Entry => ({
-      type: 'screen',
-      id: designBoardScreenId(file),
-      file,
-      frame: 'none',
-      x: number(screen.x) ?? 0,
-      y: number(screen.y) ?? 0,
-      w: number(screen.w) ?? 1280,
-      h: number(screen.h) ?? 800,
-      ...(typeof screen.title === 'string' ? { title: screen.title } : {}),
-      ...(typeof screen.page === 'string' ? { page: screen.page } : {}),
-    })),
-    ...notes.flatMap(([id, note]): Entry[] => {
-      const item = boardItem(id, note);
-      return item ? [item] : [];
-    }),
-  ];
-
-  // A section holds what has its middle inside it, on the same page.
-  const groups = notes.filter(([, note]) => note.kind === 'section' && !note.text).flatMap(([id, note]) => {
-    const [x, y, w, h] = [note.x, note.y, note.w, note.h].map((value) => number(value) ?? 0) as [number, number, number, number];
-    const inside = items.filter((item) => {
-      const middle = { x: Number(item.x) + Number(item.w) / 2, y: Number(item.y) + Number(item.h) / 2 };
-      return pageOf(item) === pageOf(note) && middle.x > x && middle.x < x + w && middle.y > y && middle.y < y + h;
-    });
-    for (const item of inside) item.groupId ??= id;
-    return inside.length > 0 ? [{ id, title: typeof note.name === 'string' ? note.name : '' }] : [];
-  });
-
-  const { board } = parseDesignBoard({
-    ...emptyDesignBoard(),
-    pages,
-    hiddenFiles: [...files.keys()].filter((name) => isPage(name) && !onBoard.has(name)),
-    items,
-    groups,
-  });
+  const names = [...files.keys()];
+  const board = boardFromCanvas(canvas, names);
   files.set(CLAUDE_CANVAS_BOARD, Buffer.from(serializeDesignBoard(board), 'utf8'));
+  const screens = board.items.flatMap((item) => (item.type === 'screen' ? [item.file] : []));
   const launch = isEntry(canvas.launch) && typeof canvas.launch.file === 'string' ? canvas.launch.file : 'Main.dc.html';
   return {
     files: [...files].map(([name, body]) => ({ path: name, body })),
     boardFile: CLAUDE_CANVAS_BOARD,
-    entryPage: onBoard.has(launch) ? launch : screens[0]?.[0] ?? null,
+    entryPage: screens.includes(launch) ? launch : screens[0] ?? null,
   };
 }
