@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addNewDesignBoardScreens, emptyDesignBoard, type DesignBoardDocument } from '@open-design/contracts';
+import { addDesignBoardFileCard, addNewDesignBoardScreens, emptyDesignBoard, type DesignBoardDocument } from '@open-design/contracts';
 import { DesignBoard } from '../../../src/components/design-board/DesignBoard';
 import { fetchDesignBoard, saveDesignBoard } from '../../../src/providers/boards';
 import type { ProjectFile } from '../../../src/types';
@@ -73,6 +73,21 @@ describe('DesignBoard', () => {
     expect((await screen.findByTitle('docs/spec.md')).getAttribute('sandbox')).toBe('');
     fireEvent.click(screen.getByText('Open'));
     expect(onOpenFile).toHaveBeenCalledWith('docs/spec.md');
+  });
+
+  it('asks for a screen from a document and keeps its place on the board', async () => {
+    stubBoard(addDesignBoardFileCard(addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']), 'docs/spec.md'));
+    const onSendTask = vi.fn().mockResolvedValue(true);
+    const { container } = renderBoard({ files: [...pages, file('docs/spec.md', 'text')], onSendTask });
+    await screen.findByTitle('docs/spec.md');
+    fireEvent.pointerDown(container.querySelector('[data-file="docs/spec.md"]')!, { button: 0 });
+    fireEvent.pointerUp(screen.getByTestId('board-surface'));
+    fireEvent.click(screen.getByText('Make a screen'));
+    await screen.findByText('The agent is going to make this page');
+    expect(onSendTask).toHaveBeenCalledTimes(1);
+    expect(onSendTask.mock.calls[0]![0]).toContain('@docs/spec.md');
+    expect(onSendTask.mock.calls[0]![0]).toContain('spec.html');
+    expect(onSendTask.mock.calls[0]![1]).toEqual(['docs/spec.md']);
   });
 
   it('sends one task per selected page, attached to that page', async () => {

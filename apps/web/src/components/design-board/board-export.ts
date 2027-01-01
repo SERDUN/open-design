@@ -31,6 +31,8 @@ export const SNAPSHOT_TIMEOUT_MS = 20_000;
 const WORDS_TIMEOUT_MS = 5_000;
 const PARALLEL_CAPTURES = 3;
 const MAX_EXPORT_SIDE = 8_000;
+/** Large enough to read a sketch, small enough for an agent to take. */
+const MAX_PICTURE_SIDE = 2_000;
 const INK = '#202020';
 const FONT = 'system-ui, sans-serif';
 const TEXT_LEADING = 1.3;
@@ -284,6 +286,20 @@ export async function cardPicture(size: { w: number; h: number }, element: Eleme
   } catch {
     return null;
   }
+}
+
+/** The picture on white, as PNG. */
+export function pictureBase64(image: HTMLImageElement): string | null {
+  const canvas = document.createElement('canvas');
+  const scale = Math.min(2, MAX_PICTURE_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/png').split(',')[1] ?? null;
 }
 
 /** The whole picture inside the box, in the middle. */

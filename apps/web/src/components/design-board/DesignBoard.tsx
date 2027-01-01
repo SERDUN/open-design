@@ -23,6 +23,7 @@ import {
   addDesignBoardPage,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
+  awaitDesignBoardScreen,
   designBoardFileCardId,
   designBoardFileKind,
   designBoardItemFile,
@@ -60,7 +61,7 @@ import { BoardPlayer } from './BoardPlayer';
 import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
 import { BoardScreenView } from './BoardScreenView';
 import { ShapeDrawing, noteColor, noteTextStyle, shapeColors, shapeTextStyle } from './BoardShapeView';
-import { boardSelection, exportBoardImage, exportBoardPdf, readingOrder, screenTitle, textBoxHeight } from './board-export';
+import { boardSelection, cardPicture, exportBoardImage, pictureBase64, exportBoardPdf, readingOrder, screenTitle, textBoxHeight } from './board-export';
 import {
   FRAME_INSETS,
   alignItems,
@@ -83,6 +84,7 @@ import {
   resizeItem,
   snapMove,
   toWorld,
+  unionRect,
   zoomAt,
   type Alignment,
   type DrawnShapeKind,
@@ -948,8 +950,7 @@ export function DesignBoard({
     return done;
   });
   const createPage = () => writePages(async () => {
-    const dir = screens[0]?.file.includes('/') ? `${screens[0].file.split('/').slice(0, -1).join('/')}/` : '';
-    const name = freeName((index) => `${dir}page-${index}.html`);
+    const name = freeName((index) => `${pagesDir}page-${index}.html`);
     const title = name.split('/').pop()!.replace(/\.html$/, '');
     holdBack([name], true);
     const saved = await writeProjectTextFile(projectId, name, blankPage(title), undefined, workspaceContext);
@@ -1103,20 +1104,39 @@ export function DesignBoard({
 
   const presentScreens = selectedScreens.filter((screen) => pageByName.has(screen.file));
   const presentCards = selectedItems.filter((item): item is DesignBoardFileCard => item.type === 'file' && fileByName.has(item.file));
-  async function sendTasks(tasks: { prompt: string; file: string }[]) {
-    if (!onSendTask || sending || tasks.length === 0) return;
+  const cardElement = (card: DesignBoardFileCard) => (
+    surfaceRef.current?.querySelector(`[data-board-item="${CSS.escape(card.id)}"]`) ?? null
+  );
+  /**
+   * A sketch file is a list of strokes, which says little about a hand drawing.
+   * Save how it looks next to it, under the name its own image export uses.
+   */
+  async function saveSketchPicture(card: DesignBoardFileCard): Promise<string | null> {
+    if (!/\.sketch\.json$/i.test(card.file)) return null;
+    const target = card.file.replace(/\.sketch\.json$/i, '.png');
+    const existing = fileByName.get(target);
+    if (existing && existing.mtime >= fileByName.get(card.file)!.mtime) return target;
+    const picture = await cardPicture(card, cardElement(card));
+    const base64 = picture && pictureBase64(picture);
+    if (!base64) return null;
+    return (await writeProjectBase64File(projectId, target, base64, workspaceContext))?.name ?? null;
+  }
+  async function sendTasks(tasks: { prompt: string; files: string[] }[]): Promise<boolean> {
+    if (!onSendTask || sending || tasks.length === 0) return false;
     setSending(true);
     try {
       for (const task of tasks) {
-        if (!await onSendTask(task.prompt, [task.file])) {
+        if (!await onSendTask(task.prompt, task.files)) {
           setNotice(t('board.askFailed'));
-          return;
+          return false;
         }
       }
       setRequest('');
       setNotice(t('board.askQueued'));
+      return true;
     } catch {
       setNotice(t('board.askFailed'));
+      return false;
     } finally {
       setSending(false);
     }
@@ -1125,7 +1145,7 @@ export function DesignBoard({
     const text = request.trim();
     if (!text) return;
     void sendTasks(presentScreens.map((screen) => ({
-      file: screen.file,
+      files: [screen.file],
       prompt: t('board.editPrompt', { file: screen.file, request: text }),
     })));
   };
@@ -1135,9 +1155,32 @@ export function DesignBoard({
       const targets = designBoardVariantFiles(screen.file, VARIANT_COUNT, names);
       names.push(...targets);
       const prompt = t('board.variantsPrompt', { file: screen.file, targets: targets.join(', ') });
-      return { file: screen.file, prompt: request.trim() ? `${prompt}\n\n${request.trim()}` : prompt };
+      return { files: [screen.file], prompt: request.trim() ? `${prompt}\n\n${request.trim()}` : prompt };
     }));
   };
+
+  const pagesDir = screens[0]?.file.includes('/') ? `${screens[0].file.split('/').slice(0, -1).join('/')}/` : '';
+  async function askForScreen() {
+    const sources = presentCards;
+    if (sources.length === 0 || sending) return;
+    const base = sources[0]!.file.split('/').pop()!.replace(/(?:\.sketch\.json|\.[^.]+)$/i, '');
+    const target = freeName(
+      (index) => `${pagesDir}${base}${index === 1 ? '' : `-${index}`}.html`,
+      // Places kept for pages that are still being made.
+      (whole?.items ?? []).flatMap((item) => designBoardItemFile(item) ?? []),
+    );
+    const pictures = await Promise.all(sources.map((card) => saveSketchPicture(card).catch(() => null)));
+    const named = sources.map((card, index) => `@${card.file}${pictures[index] ? ` (@${pictures[index]})` : ''}`);
+    const prompt = t('board.screenPrompt', { sources: named.join(', '), target });
+    const files = [...sources.map((card) => card.file), ...pictures.filter((name) => name !== null)];
+    if (!await sendTasks([{ files, prompt: request.trim() ? `${prompt}\n\n${request.trim()}` : prompt }])) return;
+    commit((current) => awaitDesignBoardScreen(current, target, sources));
+    const placed = session?.getState().board?.items.filter((item) => (
+      designBoardItemFile(item) === target || sources.some((card) => card.id === item.id)
+    )) ?? [];
+    setSelection(new Set([designBoardScreenId(target)]));
+    setViewport(fitViewport(unionRect(placed.map(outerRect)), size));
+  }
 
   async function exportBoard(format: 'png' | 'pdf', onlySelection: boolean) {
     setExportMenuOpen(false);
@@ -1147,9 +1190,7 @@ export function DesignBoard({
       const chosen = onlySelection ? boardSelection(stored, selection) : stored;
       const result = format === 'pdf'
         ? await exportBoardPdf(chosen, urlFor)
-        : await exportBoardImage(chosen, urlFor, t('board.groupName'), (card) => (
-            surfaceRef.current?.querySelector(`[data-board-item="${CSS.escape(card.id)}"]`) ?? null
-          ));
+        : await exportBoardImage(chosen, urlFor, t('board.groupName'), cardElement);
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       const target = `${path.replace(/\.board\.json$/i, '')}-${stamp}.${format}`;
       const saved = result && await writeProjectBase64File(projectId, target, result.base64, workspaceContext);
@@ -1636,7 +1677,7 @@ export function DesignBoard({
                       onEscape={leavePage}
                     picture={captured?.picture ?? undefined}
                     wantsPicture={picturesNeeded && captured?.url !== url}
-                    missingLabel={t('board.missingPage')}
+                    missingLabel={t(item.awaited ? 'board.awaiting' : 'board.missingPage')}
                     title={title}
                     onPicture={onPicture}
                   />}
@@ -1946,6 +1987,24 @@ export function DesignBoard({
               />
               <Button size="sm" variant="secondary" disabled={sending} onClick={askForVariants}>{t('board.makeVariants')}</Button>
               <Button size="sm" variant="primary" type="submit" disabled={sending || !request.trim()}>{t('board.askSend')}</Button>
+            </form>
+          ) : null}
+          {onSendTask && presentScreens.length === 0 && presentCards.length > 0 ? (
+            <form
+              className={styles.ask}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void askForScreen();
+              }}
+            >
+              <input
+                value={request}
+                dir="auto"
+                placeholder={t('board.makeScreenPlaceholder')}
+                aria-label={t('board.makeScreenPlaceholder')}
+                onChange={(event) => setRequest(event.target.value)}
+              />
+              <Button size="sm" variant="primary" type="submit" disabled={sending}>{t('board.makeScreen')}</Button>
             </form>
           ) : null}
         </div>

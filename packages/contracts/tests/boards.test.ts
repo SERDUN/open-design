@@ -8,6 +8,7 @@ import {
   addDesignBoardFileCard,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
+  awaitDesignBoardScreen,
   designBoardVariantFiles,
   emptyDesignBoard,
   mergeDesignBoards,
@@ -103,6 +104,21 @@ describe('design board placement', () => {
     expect(flow!.y).toBeGreaterThan(spec!.y + spec!.h);
     expect(addDesignBoardFileCard(board, 'spec.md')).toBe(board);
     expect(parseDesignBoard(JSON.parse(serializeDesignBoard(board)))).toEqual({ board, skipped: 0 });
+  });
+
+  it('keeps a place for a page being made, and fills it when the page comes', () => {
+    const board = addDesignBoardFileCard(two, 'spec.md');
+    const spec = board.items.at(-1)!;
+    const waiting = awaitDesignBoardScreen(board, 'spec.html', [spec]);
+    const place = screen(waiting, 'spec.html');
+    expect(place).toMatchObject({ awaited: true });
+    expect(waiting.connectors).toMatchObject([{ from: spec.id, to: place.id }]);
+    // Below the two pages in the row, which is nearer than past their end.
+    expect(place.y).toBeGreaterThan(spec.y);
+    expect(addNewDesignBoardScreens(waiting, ['a.html', 'b.html'])).toBe(waiting);
+    const arrived = screen(addNewDesignBoardScreens({ ...waiting, autoAdd: false }, ['spec.html']), 'spec.html');
+    expect(arrived).toEqual({ ...place, awaited: undefined });
+    expect(removeDesignBoardItems(waiting, new Set([place.id])).hiddenFiles).toEqual([]);
   });
 
   it('takes no other files and no paths outside the project as cards', () => {

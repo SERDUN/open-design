@@ -35,6 +35,10 @@ files, so editing a page never changes the board.
   plus menu or with `od board add`, never by themselves. A card shows the file as
   it is now; a double-click opens the file in its own editor. Arrows, groups,
   duplicating and the PNG export work as for pages, the PDF holds screens only.
+- **Making a screen from a document or a sketch.** The agent gets the selected
+  cards as attachments, a sketch together with a PNG of it, and the name of the new
+  page. The board keeps a place for that page (`awaited`) with an arrow from each
+  source, and the page appears there when its file is written.
 - **New pages join by themselves** unless `autoAdd` is off. A page removed from
   the board is listed in `hiddenFiles` and stays off until it is added by hand.
 - **Variants** are named `<page>-variant-<n>.html` and are placed under their page.
