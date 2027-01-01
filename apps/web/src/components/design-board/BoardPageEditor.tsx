@@ -40,6 +40,7 @@ import type { Dict } from '../../i18n/types';
 import {
   fetchProjectFileText,
   fetchProjectPreviewBaseHref,
+  projectImageUrl,
   uploadProjectFiles,
   writeProjectTextFileDetailed,
 } from '../../providers/registry';
@@ -839,6 +840,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
               onResetDraft={() => reload(chosenRef.current)}
               onUndo={undo}
               onRedo={redo}
+              imageUrl={(src) => projectImageUrl(projectId, file.name, src, contextRef.current)}
               onPickImage={async (image) => {
                 const { uploaded } = await uploadProjectFiles(projectId, [image], undefined, contextRef.current);
                 const path = uploaded[0]?.path;

@@ -4370,6 +4370,10 @@ export interface Dict {
   'manualEdit.uploadImage': string;
   'manualEdit.uploadingImage': string;
   'manualEdit.uploadImageFailed': string;
+  'manualEdit.cropImage': string;
+  'manualEdit.cropHint': string;
+  'manualEdit.cropApply': string;
+  'manualEdit.cropFailed': string;
   'manualEdit.focusSlides': string;
   'manualEdit.showPanels': string;
   'manualEdit.parameters': string;

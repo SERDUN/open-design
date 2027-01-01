@@ -3414,6 +3414,19 @@ export async function uploadProjectFiles(
 // Stable URL that serves a project file with its original mime — for
 // thumbnails in the staged-attachment chips and for any preview iframe
 // that needs to point at the live file (not a srcDoc).
+/** Where the picture that a page names as `src` can be read from. */
+export function projectImageUrl(
+  projectId: string,
+  ownerFile: string,
+  src: string,
+  workspaceContext?: WorkspaceCollabContext | null,
+): string {
+  if (/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(src)) return src;
+  const owner = ownerFile.split('/').map(encodeURIComponent).join('/');
+  const { pathname } = new URL(src, `http://project/${owner}`);
+  return projectRawUrl(projectId, pathname.slice(1).split('/').map(decodeURIComponent).join('/'), workspaceContext);
+}
+
 export function projectRawUrl(
   projectId: string,
   filePath: string,
