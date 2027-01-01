@@ -2922,6 +2922,7 @@ Tools exposed:
   get_file([project, path])      file contents (textual mimes only for now)
   search_files(query[, project]) literal substring search across textual files
   list_files([project])          project files + artifactManifest sidecars
+                                 (limit/cursor paging, pathsOnly)
   create_artifact(name, content) create one normal artifact entry file
   list_comments([project])       preview comments with their element anchors
   resolve_comment(commentId)     mark one preview comment resolved
