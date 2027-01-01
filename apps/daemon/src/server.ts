@@ -393,6 +393,7 @@ import {
   createWorkspaceOwnedDesignSystem as persistWorkspaceOwnedDesignSystem,
   deleteWorkspaceOwnedDesignSystem as removeWorkspaceOwnedDesignSystem,
 } from './design-systems/workspace-owned-create.js';
+import { installGitCommandGuard } from './git-command-guard.js';
 import { projectBoardContext } from './design/board-context.js';
 import { projectPageLinksContext } from './design/page-links.js';
 import { createDesignSystemGenerationJobStore } from './design-systems/generation-jobs.js';
@@ -15219,6 +15220,7 @@ export async function startServer({
     // post-run child export runs in the shared close handler below — after the
     // stream that produced the candidates is gone.
     let jsonEventStreamHandler: ReturnType<typeof createJsonEventStreamHandler> | null = null;
+    let removeGitCommandGuard = () => {};
     let agentStdoutTail = '';
     let agentStderrTail = '';
     const agentStderrFilter = createAgentStderrVisibilityFilter(agentId);
@@ -15244,7 +15246,7 @@ export async function startServer({
         def.streamFormat === CODEX_APP_SERVER_STREAM_FORMAT
           ? 'pipe'
           : 'ignore';
-      const env = applyAgentLaunchEnv({
+      let env = applyAgentLaunchEnv({
         ...agentSpawnEnv,
         ...(mmdRouteLaunchEnv || {}),
         ...odMediaEnv,
@@ -15393,6 +15395,10 @@ export async function startServer({
         cleanupOdNextRunInputProjection();
         return;
       }
+      // In a folder of the user's own, the agent must not discard their work.
+      const gitCommandGuard = installGitCommandGuard(env, Boolean(projectRecord?.metadata?.baseDir));
+      removeGitCommandGuard = gitCommandGuard.cleanup;
+      env = gitCommandGuard.env;
       spawnedAgentEnv = env;
       const invocation = createCommandInvocation({
         command: agentLaunch.launchPath,
@@ -15514,6 +15520,7 @@ export async function startServer({
         writePromptToChildStdin = def.promptViaStdin === true && !promptDeliveredAtSpawn;
       }
     } catch (err) {
+      removeGitCommandGuard();
       cleanupPromptFile();
       revokeToolToken('child_exit');
       unregisterChatAgentEventSink();
@@ -17990,6 +17997,7 @@ export async function startServer({
         if (agentLogFilePath) {
           fs.promises.unlink(agentLogFilePath).catch(() => {});
         }
+        removeGitCommandGuard();
         cleanupPromptFile();
       }
     });
