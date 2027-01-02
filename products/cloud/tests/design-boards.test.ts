@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { designHttp, designProjectsFor, dispatchDesignTool } from '../design-projects.ts';
 import { designRoutes } from '../shared/design-project.ts';
-import { addNewDesignBoardScreens, designBoardFileCardId, designBoardScreenId, emptyDesignBoard, type DesignBoardDocument } from '../shared/design-board.ts';
+import { designBoardFileCardId, designBoardScreenId, type DesignBoardDocument } from '../shared/design-board.ts';
 
 async function studio() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'od-board-test-'));
@@ -33,7 +33,7 @@ async function studio() {
   return {
     dir, base, service, project, call, save,
     read: () => call(`${designRoutes.board(project.id)}?path=main.board.json`),
-    start: async () => addNewDesignBoardScreens(emptyDesignBoard(), ['index.html']),
+    start: async () => (await call(designRoutes.boardStart(project.id))).body.board as DesignBoardDocument,
     close: async () => {
       await new Promise(resolve => { server.close(resolve); });
       await rm(dir, { recursive: true, force: true });

@@ -38,6 +38,7 @@ import { useDesignPreviewDocument } from './useDesignPreviewDocument';
 import { looksLikeDeck, parseDeckSlides, parseSpeakerNotes, type PickedElement } from './previewBridge';
 import { ScaledPreviewThumb } from './ScaledPreviewThumb';
 import { useDesignProject } from './useDesignProject';
+import { homeDesignBoard } from '../../../shared/design-board';
 import { DesignBoardPanel } from '../design-board/DesignBoardPanel';
 import { publicUrl } from '../utils/publicBase';
 import './design.css';
@@ -354,7 +355,8 @@ export function DesignProjectEditor({
   const [titleDraft, setTitleDraft] = useState('');
   const [visibilityBusy, setVisibilityBusy] = useState(false);
   const [activeFile, setActiveFile] = useState<string>('');
-  const [boardChoice, setBoardChoice] = useState(false);
+  /** Null until a person chooses: a project that has a board opens on it. */
+  const [boardChoice, setBoardChoice] = useState<boolean | null>(null);
   /** The page to show on the board when coming back from it. */
   const [boardFocus, setBoardFocus] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'preview' | 'code'>(controlledViewMode ?? 'preview');
@@ -1489,7 +1491,7 @@ export function DesignProjectEditor({
 
   // Boards are files of a project on this computer; the cloud keeps projects elsewhere.
   const boardAvailable = Boolean(project.path);
-  const boardOpen = boardAvailable && boardChoice;
+  const boardOpen = boardAvailable && (boardChoice ?? (!embedded && homeDesignBoard(project.files.map(file => file.path)) !== null));
   const openFile = (path: string) => {
     setBoardChoice(false);
     setActiveFile(path);

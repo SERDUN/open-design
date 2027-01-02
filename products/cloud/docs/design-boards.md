@@ -66,3 +66,6 @@ and refuses them.
   new page. The board keeps a place for it until the file is written.
 - **What arrows mean to the Agent.** Reading the project (`action=get`) also returns
   `boardConnections`: the documents and notes that arrows connect to each page.
+- **The board is the front page.** A project that has a board opens on it. A new board
+  is laid out as the project's Claude Design `canvas.json`; without one it takes the
+  pages in rows and leaves out an index page that is only a list of links.

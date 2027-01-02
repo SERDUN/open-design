@@ -9,6 +9,7 @@ import {
   type DesignBoardResponse,
   type SaveDesignBoardResponse,
 } from '../design-board.ts';
+import { startDesignBoard } from './start.ts';
 
 /** The parts of the design service that boards need. */
 export interface BoardProjects {
@@ -77,6 +78,7 @@ export async function designBoardRequest(
   const match = /^projects\/([^/]+)\/(board|board\/start|board\/image|links)$/.exec(sub);
   if (!match) return null;
   const [, id, action] = match;
+  const readText = async (path: string) => (await projects.readRawFile(id, path)).body.toString('utf8');
 
   if (action === 'board' && req.method === 'GET') {
     const path = boardPath(query.get('path'));
@@ -101,6 +103,15 @@ export async function designBoardRequest(
       return content;
     });
     return { path, board, revision: designBoardRevision(content) } satisfies SaveDesignBoardResponse;
+  }
+  if (action === 'board/start' && req.method === 'GET') {
+    const names = await projects.filePaths(id);
+    try {
+      return await startDesignBoard(names, readText, query.get('canvas') ?? undefined);
+    } catch (error) {
+      if (error instanceof DesignBoardParseError) throw new BoardError(400, 'INVALID_ARGUMENT', error.message);
+      throw error;
+    }
   }
   if (action === 'board/image' && req.method === 'POST') {
     const name = query.get('name') ?? '';

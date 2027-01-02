@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import { addNewDesignBoardScreens, emptyDesignBoard, isDesignBoardFileName } from '../../../shared/design-board';
+import { homeDesignBoard } from '../../../shared/design-board';
 import { designProjectPrompt, designRoutes, type DesignComment, type DesignProjectDetail } from '../../../shared/design-project';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { designClient } from '../design/designClient';
 import { buildDesignSelectionAttachment } from '../design/designSuperAgentBridge';
 import { DesignBoard, type BoardTask, type TaskResult } from './DesignBoard';
-import { saveDesignBoard } from './host/boards';
+import { fetchDesignBoardStart, saveDesignBoard } from './host/boards';
 import { boardComments, type PreviewCommentTarget } from './host/comments';
 import { boardProjectFiles } from './host/files';
 import { useT } from './host/i18n';
@@ -35,8 +35,7 @@ export function DesignBoardPanel({
 }: DesignBoardPanelProps) {
   const t = useT();
   const files = useMemo(() => boardProjectFiles(project), [project]);
-  const boards = files.map(file => file.name).filter(isDesignBoardFileName).sort();
-  const home = boards.find(name => name === NEW_BOARD) ?? boards[0] ?? null;
+  const home = homeDesignBoard(files.map(file => file.name));
   // A further board opens over the first one.
   const [chosen, setChosen] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -49,7 +48,7 @@ export function DesignBoardPanel({
     makingRef.current = true;
     setFailed(false);
     try {
-      const board = addNewDesignBoardScreens(emptyDesignBoard(), files.filter(file => file.kind === 'html').map(file => file.name));
+      const { board } = await fetchDesignBoardStart(project.id, null);
       await saveDesignBoard(project.id, NEW_BOARD, board, null);
       await onRefresh();
     } catch {
@@ -57,7 +56,7 @@ export function DesignBoardPanel({
     } finally {
       makingRef.current = false;
     }
-  }, [project.id, files, onRefresh]);
+  }, [project.id, onRefresh]);
   useEffect(() => {
     if (!home && !readOnly && !failed) void make();
   }, [home, readOnly, failed, make]);

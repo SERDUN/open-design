@@ -19,7 +19,9 @@ import {
   DESIGN_BOARD_SHAPES,
   DESIGN_BOARD_SHAPE_COLORS,
   DESIGN_BOARD_TEXT_SIZE,
+  DESIGN_BOARD_LINK_SIZE,
   addDesignBoardFileCard,
+  addDesignBoardLink,
   addDesignBoardPage,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
@@ -39,6 +41,7 @@ import {
   type DesignBoardDocument,
   type DesignBoardFileCard,
   type DesignBoardFrame,
+  type DesignBoardLink,
   type DesignBoardItem,
   type DesignBoardScreen,
   type DesignBoardShape,
@@ -46,12 +49,14 @@ import {
 } from '../../../shared/design-board';
 import type { PreviewComment, PreviewCommentTarget } from './host/comments';
 import { useT } from './host/i18n';
-import { fetchDesignBoard, saveDesignBoard } from './host/boards';
+import { fetchDesignBoard, fetchDesignBoardStart, saveDesignBoard } from './host/boards';
 import { downloadFile, downloadProjectArchive, fetchProjectFileText, writeProjectTextFile } from './host/files';
 import type { ProjectFile } from './host/files';
+import { designEditorHref } from '../../../shared/design-project';
 import { randomUUID } from './host/uuid';
 import { useVisibilityPolling } from '../hooks/useVisibilityPolling';
 import { Icon, type IconName } from './host/Icon';
+import { BoardAddMenu, boardTitle } from './BoardAddMenu';
 import { BoardFileView } from './BoardFileView';
 import { BoardPages } from './BoardPages';
 import { BoardPlayer } from './BoardPlayer';
@@ -158,6 +163,7 @@ const ACTION_BAR_HEIGHT = 140;
 const VARIANT_COUNT = 3;
 const DRAG_THRESHOLD_PX = 3;
 const SNAP_PX = 6;
+const LINK_WIDTH_PX = 260;
 const COPY_GAP = 120;
 const NOTE_SIZE = { w: 280, h: 160 };
 /** Component pages are parts of the pages that import them. */
@@ -781,6 +787,8 @@ export function DesignBoard({
     if (!item) return;
     if (item.type === 'file') {
       if (fileByName.has(item.file)) onOpenFile(item.file);
+    } else if (item.type === 'link') {
+      openLink(item);
     } else if (item.type !== 'screen') {
       if (!readOnly && !(item.type === 'shape' && !hasDesignBoardLabel(item.shape))) setEditing({ kind: item.type, id: item.id });
     } else if (targetId(target, 'data-board-title')) {
@@ -1284,20 +1292,40 @@ export function DesignBoard({
   }
 
   const scaleBack = 1 / view.zoom;
-  const missingPages = pages.filter((page) => !whole?.items.some((item) => item.type === 'screen' && item.file === page.name));
-  const missingFiles = files.filter((entry) => {
-    const kind = designBoardFileKind(entry.name);
-    return (kind === 'document' || kind === 'sketch') && !whole?.items.some((item) => designBoardItemFile(item) === entry.name);
-  });
-  const addFileCard = (name: string) => {
+  /** Put a card on the board and into view: it lands beside what is there. */
+  const placeCard = (change: (current: DesignBoardDocument) => DesignBoardDocument) => {
     if (!stored) return;
     setAddMenuOpen(false);
-    commit((current) => addDesignBoardFileCard(current, name, onPage));
-    setSelection(new Set([designBoardFileCardId(name)]));
-    // It lands beside what is there, which may be out of view.
+    const before = new Set(stored.items.map((item) => item.id));
+    commit(change);
     const next = session?.getState().board;
-    if (next) setViewport(fitViewport(boardRect(designBoardPageView(next, pageId)), size));
+    if (!next) return;
+    setSelection(new Set(next.items.flatMap((item) => (before.has(item.id) ? [] : item.id))));
+    setViewport(fitViewport(boardRect(designBoardPageView(next, pageId)), size));
   };
+  const addFileCard = (name: string) => placeCard((current) => addDesignBoardFileCard(current, name, onPage));
+  const addLink = (to: { board: string } | { project: string }, title: string) => {
+    // Readable at the size the board is seen at, also among very large screens.
+    const scale = Math.max(1, LINK_WIDTH_PX / view.zoom / DESIGN_BOARD_LINK_SIZE.w);
+    const { w, h } = DESIGN_BOARD_LINK_SIZE;
+    placeCard((current) => addDesignBoardLink(current, to, title, { ...onPage, w: w * scale, h: h * scale }));
+  };
+  const openLink = (link: DesignBoardLink) => {
+    if (link.project) window.location.assign(designEditorHref(link.project));
+    else if (fileByName.has(link.board!)) onOpenFile(link.board!);
+  };
+  /** One step to undo, so nothing that was on the board is lost. */
+  async function arrangeAsCanvas(canvas: string) {
+    setAddMenuOpen(false);
+    try {
+      const { board: arranged } = await fetchDesignBoardStart(projectId, canvas);
+      commit(() => arranged);
+      if (arranged.pages[0]) openPage(arranged.pages[0].id);
+      setNotice(t('The board is laid out as the canvas. Undo brings the old layout back.'));
+    } catch {
+      setNotice(t('The canvas could not be read'));
+    }
+  }
   const askedAbout = [...presentScreens, ...(presentScreens.length === 0 ? presentCards : [])].map((item) => item.file);
   const alongside = onSendTask && whole ? relatedTo(askedAbout) : { files: [], notes: 0 };
   const commonFrame = selectedScreens.every((screen) => screen.frame === selectedScreens[0]?.frame)
@@ -1355,47 +1383,22 @@ export function DesignBoard({
             <div className={styles.menuAnchor}>
               <ToolButton icon="plus" label={t('Add to the board')} active={addMenuOpen} onClick={() => setAddMenuOpen(!addMenuOpen)} />
               {addMenuOpen ? (
-                <div className={styles.menu} data-testid="board-add-menu">
-                  <label className={styles.menuToggle}>
-                    <input
-                      type="checkbox"
-                      checked={board.autoAdd}
-                      onChange={(event) => {
-                        const autoAdd = event.target.checked;
-                        commit((current) => ({ ...current, autoAdd }));
-                      }}
-                    />
-                    <span>{t('Add new pages automatically')}</span>
-                  </label>
-                  <button
-                    type="button"
-                    className={styles.menuItem}
-                    disabled={filing}
-                    onClick={() => {
-                      setAddMenuOpen(false);
-                      void createPage();
-                    }}
-                  >
-                    {t('New blank page')}
-                  </button>
-                  {missingPages.length === 0 ? <p className={styles.menuEmpty}>{t('All pages are already on the board')}</p> : null}
-                  {missingPages.map((page) => (
-                    <button
-                      key={page.name}
-                      type="button"
-                      className={styles.menuItem}
-                      onClick={() => commit((current) => addDesignBoardScreen(current, page.name, onPage))}
-                    >
-                      {page.name}
-                    </button>
-                  ))}
-                  {missingFiles.length > 0 ? <p className={styles.menuHeading}>{t('Documents and sketches')}</p> : null}
-                  {missingFiles.map((entry) => (
-                    <button key={entry.name} type="button" className={styles.menuItem} onClick={() => addFileCard(entry.name)}>
-                      {entry.name}
-                    </button>
-                  ))}
-                </div>
+                <BoardAddMenu
+                  projectId={projectId}
+                  board={whole!}
+                  path={file.name}
+                  files={files}
+                  busy={filing}
+                  onAutoAdd={(autoAdd) => commit((current) => ({ ...current, autoAdd }))}
+                  onNewPage={() => {
+                    setAddMenuOpen(false);
+                    void createPage();
+                  }}
+                  onArrange={(canvas) => void arrangeAsCanvas(canvas)}
+                  onLink={addLink}
+                  onAddCard={addFileCard}
+                  onAddScreen={(name) => commit((current) => addDesignBoardScreen(current, name, onPage))}
+                />
               ) : null}
             </div>
             <ToolButton icon="undo" label={t('Undo')} disabled={!state.canUndo} onClick={() => session?.undo()} />
@@ -1580,6 +1583,27 @@ export function DesignBoard({
                         }}
                       />
                     ) : item.text ? <div className={styles.shapeText} style={shapeTextStyle(item)} dir="auto">{item.text}</div> : null}
+                    {handles}
+                  </div>
+                );
+              }
+              if (item.type === 'link') {
+                const gone = item.board !== undefined && !fileByName.has(item.board);
+                return (
+                  <div
+                    key={item.id}
+                    className={`${styles.card} ${styles.link}`}
+                    data-board-item={item.id}
+                    data-link={item.board ?? item.project}
+                    data-selected={selected || undefined}
+                    style={position}
+                  >
+                    <div className={styles.linkBody}>
+                      <span className={styles.linkTitle} dir="auto">{item.title || (item.board ? boardTitle(item.board) : item.project)}</span>
+                      <span className={styles.linkKind}>
+                        {t(gone ? 'This file no longer exists' : item.board ? 'Board' : 'Project')}
+                      </span>
+                    </div>
                     {handles}
                   </div>
                 );
@@ -1895,6 +1919,9 @@ export function DesignBoard({
                 <Button variant="ghost" size="xs" onClick={() => runPage(presentScreens[0]!)}>{t('Use page')}</Button>
                 <Button variant="ghost" size="xs" onClick={() => onOpenFile(presentScreens[0]!.file)}>{t('Open page')}</Button>
               </>
+            ) : null}
+            {selectedItems.length === 1 && selectedItems[0]!.type === 'link' ? (
+              <Button variant="ghost" size="xs" onClick={() => openLink(selectedItems[0] as DesignBoardLink)}>{t('Open')}</Button>
             ) : null}
             {presentCards.length === 1 && selection.size === 1 ? (
               <Button variant="ghost" size="xs" onClick={() => onOpenFile(presentCards[0]!.file)}>{t('Open')}</Button>

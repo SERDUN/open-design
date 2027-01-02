@@ -1,5 +1,5 @@
 import { cleanBoardAssetName } from '../../../../shared/design-board-files';
-import { designRoutes, type DesignFile, type DesignProjectDetail } from '../../../../shared/design-project';
+import { designRoutes, type DesignFile, type DesignProject, type DesignProjectDetail } from '../../../../shared/design-project';
 import { DesignApiError, designClient, makeRequestId } from '../../design/designClient';
 
 /** A project file as the board sees it. */
@@ -110,3 +110,10 @@ export async function downloadProjectArchive(projectId: string): Promise<boolean
   }
 }
 
+export async function listProjects(): Promise<DesignProject[]> {
+  try {
+    return (await designClient.listProjects()).projects;
+  } catch {
+    return [];
+  }
+}

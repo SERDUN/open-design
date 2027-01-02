@@ -45,6 +45,7 @@ export const DESIGN_BOARD_NOTE_TEXT_SIZE = 18;
 const TEXT_SIZE_RANGE = [8, 400] as const;
 /** How large a document or a sketch is put on the board. */
 const FILE_CARD_SIZES = { document: { w: 560, h: 720 }, sketch: { w: 640, h: 480 } };
+export const DESIGN_BOARD_LINK_SIZE = { w: 480, h: 180 };
 const FILE_CARD_GAP = 80;
 const MAX_COORDINATE = 1_000_000;
 /** Absolute commands with plain numbers, one letter each, single spaces. */
@@ -83,6 +84,15 @@ export interface DesignBoardFileCard extends DesignBoardItemBase {
   file: string;
 }
 
+/** A way to another board of this project, or to another project. */
+export interface DesignBoardLink extends DesignBoardItemBase {
+  type: 'link';
+  title: string;
+  /** Exactly one of these is set. */
+  board?: string;
+  project?: string;
+}
+
 export interface DesignBoardNote extends DesignBoardItemBase {
   type: 'note';
   text: string;
@@ -108,7 +118,7 @@ export interface DesignBoardShape extends DesignBoardItemBase {
   path?: string;
 }
 
-export type DesignBoardItem = DesignBoardScreen | DesignBoardFileCard | DesignBoardNote | DesignBoardShape;
+export type DesignBoardItem = DesignBoardScreen | DesignBoardFileCard | DesignBoardLink | DesignBoardNote | DesignBoardShape;
 
 export interface DesignBoardGroup {
   id: string;
@@ -164,6 +174,13 @@ export interface DesignBoardResponse {
   revision: string;
   /** Malformed entries that were skipped while reading. */
   skipped: number;
+}
+
+/** What a new board of the project starts with. Nothing is saved yet. */
+export interface DesignBoardStartResponse {
+  board: DesignBoardDocument;
+  /** The Claude Design canvas its layout comes from, if the project has one. */
+  canvas: string | null;
 }
 
 export interface SaveDesignBoardRequest {
@@ -226,6 +243,12 @@ export function isDesignBoardScreen(item: DesignBoardItem): item is DesignBoardS
   return item.type === 'screen';
 }
 
+/** The board a project opens on: the main one, else the first by name. */
+export function homeDesignBoard(files: readonly string[]): string | null {
+  const names = files.filter(isDesignBoardFileName).sort();
+  return names.find((name) => name === 'main.board.json') ?? names[0] ?? null;
+}
+
 /** What a project file is on a board; `null` is a file that has no place there. */
 export function designBoardFileKind(file: string): 'page' | 'document' | 'sketch' | null {
   if (/\.html?$/i.test(file)) return 'page';
@@ -282,6 +305,10 @@ function readItem(value: unknown): DesignBoardItem | null {
     const file = nonEmptyString(value.file);
     return file && isCardPath(file) ? { type: 'file', ...base, file } : null;
   }
+  if (value.type === 'link') {
+    const target = linkTarget({ board: value.board, project: value.project });
+    return target ? { type: 'link', ...base, title: nonEmptyString(value.title) ?? '', ...target } : null;
+  }
   if (value.type === 'note') {
     const color = DESIGN_BOARD_NOTE_COLORS.find((candidate) => candidate === value.color) ?? 'yellow';
     const textSize = finite(value.textSize);
@@ -314,6 +341,12 @@ function readItem(value: unknown): DesignBoardItem | null {
 /** Board files can be hand- or agent-written, so a path is data, not trust. */
 function isSafeProjectPagePath(file: string): boolean {
   return designBoardFileKind(file) === 'page' && isSafeProjectPath(file);
+}
+
+function linkTarget(value: { board?: unknown; project?: unknown }): { board: string } | { project: string } | null {
+  const [board, project] = [nonEmptyString(value.board), nonEmptyString(value.project)];
+  if (board && !project) return isDesignBoardFileName(board) && isSafeProjectPath(board) ? { board } : null;
+  return project && !board && /^[\w.-]{1,128}$/.test(project) ? { project } : null;
 }
 
 function isCardPath(file: string): boolean {
@@ -605,7 +638,37 @@ export function addDesignBoardFileCard(
   const page = overrides.page ?? board.pages[0]?.id;
   const items = board.items.filter((item) => item.page === page);
   const size = { ...FILE_CARD_SIZES[kind], ...overrides };
-  const last = items.filter((item) => item.type === 'file').at(-1);
+  const spot = { ...readingSpot(items, size), ...size };
+  return normalizeDesignBoard({
+    ...board,
+    items: [...board.items, { type: 'file', id: designBoardFileCardId(file), ...spot, file, ...(page ? { page } : {}) }],
+  });
+}
+
+/** Put a way to another board or project among the documents. One per target. */
+export function addDesignBoardLink(
+  board: DesignBoardDocument,
+  to: { board: string } | { project: string },
+  title: string,
+  overrides: Partial<Pick<DesignBoardLink, 'x' | 'y' | 'w' | 'h' | 'page'>> = {},
+): DesignBoardDocument {
+  const target = linkTarget(to);
+  if (!target) throw new DesignBoardParseError('a link needs a board of this project or a project id');
+  const name = 'board' in target ? target.board : target.project;
+  const id = fileItemId('link', JSON.stringify(target), name.replace(/\.board\.json$/i, ''));
+  if (board.items.some((item) => item.id === id)) return board;
+  const page = overrides.page ?? board.pages[0]?.id;
+  const size = { ...DESIGN_BOARD_LINK_SIZE, ...overrides };
+  const spot = { ...readingSpot(board.items.filter((item) => item.page === page), size), ...size };
+  return normalizeDesignBoard({
+    ...board,
+    items: [...board.items, { type: 'link', id, ...spot, title, ...target, ...(page ? { page } : {}) }],
+  });
+}
+
+/** Left of everything, where the reading starts, or under the last card there. */
+function readingSpot(items: readonly DesignBoardItem[], size: { w: number; h: number }): { x: number; y: number } {
+  const last = items.filter((item) => item.type === 'file' || item.type === 'link').at(-1);
   const spot = last
     ? { x: last.x, y: last.y + last.h + FILE_CARD_GAP }
     : {
@@ -617,12 +680,7 @@ export function addDesignBoardFileCard(
     if (!hit) break;
     spot.y = hit.y + hit.h + FILE_CARD_GAP;
   }
-  return normalizeDesignBoard({
-    ...board,
-    items: [...board.items, {
-      type: 'file', id: designBoardFileCardId(file), ...spot, ...size, file, ...(page ? { page } : {}),
-    }],
-  });
+  return spot;
 }
 
 /**
@@ -721,7 +779,7 @@ export function relatedOnDesignBoard(board: DesignBoardDocument, file: string): 
       if (!item || item.type === 'screen') continue;
       seen.add(item.id);
       if (item.type === 'file') related.files.push(item.file);
-      else if (item.text.trim()) related.texts.push(item.text.trim());
+      else if (item.type !== 'link' && item.text.trim()) related.texts.push(item.text.trim());
     }
   }
   return related;
@@ -782,6 +840,14 @@ export function renameDesignBoardFile(
   from: string,
   to: string,
 ): DesignBoardDocument {
+  if (isDesignBoardFileName(from)) {
+    const leads = (item: DesignBoardItem) => item.type === 'link' && item.board === from;
+    if (!linkTarget({ board: to }) || !board.items.some(leads)) return board;
+    return normalizeDesignBoard({
+      ...board,
+      items: board.items.map((item) => (item.type === 'link' && item.board === from ? { ...item, board: to } : item)),
+    });
+  }
   const renamed = board.items.find((item) => designBoardItemFile(item) === from);
   if (!renamed || !(renamed.type === 'screen' ? isSafeProjectPagePath(to) : isCardPath(to))) return board;
   return normalizeDesignBoard({
