@@ -1,0 +1,110 @@
+import { useEffect, useRef, useState } from 'react';
+import { Button } from 'open-design-ui/button';
+import type { DesignBoardPage } from '../../../shared/design-board';
+import { useT } from './host/i18n';
+import { Icon } from './host/Icon';
+import styles from './DesignBoard.module.css';
+
+/** The page the canvas shows, and the list to go to, add and arrange pages. */
+export function BoardPages({ pages, currentId, readOnly, busy, onOpen, onAdd, onRename, onDuplicate, onMove, onRemove }: {
+  /** Empty while the board is a single canvas. */
+  pages: readonly DesignBoardPage[];
+  currentId: string | undefined;
+  readOnly: boolean;
+  busy: boolean;
+  onOpen: (id: string) => void;
+  onAdd: () => void;
+  onRename: (id: string, name: string) => void;
+  onDuplicate: (id: string) => void;
+  onMove: (id: string, by: -1 | 1) => void;
+  onRemove: (id: string) => void;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPress = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    // A pressed button can turn disabled and drop the focus, so listen above it.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      if (renaming) setRenaming(null);
+      else setOpen(false);
+    };
+    window.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPress, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open, renaming]);
+  if (readOnly && pages.length < 2) return null;
+
+  const current = pages.find((page) => page.id === currentId);
+  const finishRename = () => {
+    if (renaming?.name.trim()) onRename(renaming.id, renaming.name.trim());
+    setRenaming(null);
+  };
+  return (
+    <div
+      ref={rootRef}
+      className={styles.pages}
+      data-testid="board-pages"
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <Button size="xs" variant="secondary" aria-expanded={open} aria-label={t('Board pages')} title={t('Board pages')} onClick={() => setOpen(!open)}>
+        <span className={styles.pagesName} dir="auto">{current?.name ?? t('Page {n}', { n: 1 })}</span>
+        <Icon name="chevron-down" size={14} />
+      </Button>
+      {open ? (
+        <div className={styles.pagesMenu}>
+          {pages.map((page, index) => (
+            <div key={page.id} className={styles.pageRow} data-current={page.id === currentId || undefined}>
+              {renaming?.id === page.id ? (
+                <input
+                  autoFocus
+                  dir="auto"
+                  className={styles.pageInput}
+                  value={renaming.name}
+                  aria-label={t('Rename')}
+                  onFocus={(event) => event.target.select()}
+                  onChange={(event) => setRenaming({ id: page.id, name: event.target.value })}
+                  onBlur={finishRename}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) finishRename(); }}
+                />
+              ) : (
+                <Button variant="plain"
+                  type="button"
+                  className={styles.menuItem}
+                  aria-current={page.id === currentId ? 'page' : undefined}
+                  dir="auto"
+                  onClick={() => onOpen(page.id)}
+                  onDoubleClick={() => { if (!readOnly) setRenaming(page); }}
+                >
+                  {page.name}
+                </Button>
+              )}
+              {!readOnly && page.id === currentId ? (
+                <div className={styles.pageActions}>
+                  <Button size="xs" variant="ghost" onClick={() => setRenaming(page)}>{t('Rename')}</Button>
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => onDuplicate(page.id)}>{t('Duplicate')}</Button>
+                  <Button size="xs" variant="ghost" disabled={index === 0} onClick={() => onMove(page.id, -1)}>{t('Move up')}</Button>
+                  <Button size="xs" variant="ghost" disabled={index === pages.length - 1} onClick={() => onMove(page.id, 1)}>{t('Move down')}</Button>
+                  <Button size="xs" variant="ghost" disabled={pages.length < 2} onClick={() => onRemove(page.id)}>{t('Delete')}</Button>
+                </div>
+              ) : null}
+            </div>
+          ))}
+          {readOnly ? null : (
+            <Button variant="plain" type="button" className={styles.menuItem} onClick={onAdd}>+ {t('New page')}</Button>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
