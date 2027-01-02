@@ -47,6 +47,7 @@ import type { ProjectFile } from './host/files';
 import { randomUUID } from './host/uuid';
 import { Icon } from './host/Icon';
 import { ManualEditPanel, emptyManualEditDraft, type ManualEditDraft } from './edit/ManualEditPanel';
+import { ARRANGE_ICONS, LineIcon } from './LineIcon';
 import { ShapeDrawing } from './BoardShapeView';
 import { drawnBox, type DrawnBox, type DrawnShapeKind, type Point } from './board-geometry';
 import { BOARD_SCREEN_SANDBOX } from './board-screen-url';
@@ -97,6 +98,17 @@ const SHAPE_LABELS: Record<DrawnShapeKind, string> = {
   line: 'Line',
   text: 'Text',
 };
+
+const ARRANGEMENTS = [
+  { to: 'start', axis: 'horizontal', label: 'Align left', path: ARRANGE_ICONS.left },
+  { to: 'middle', axis: 'horizontal', label: 'Align centers', path: ARRANGE_ICONS.center },
+  { to: 'end', axis: 'horizontal', label: 'Align right', path: ARRANGE_ICONS.right },
+  { to: 'start', axis: 'vertical', label: 'Align top', path: ARRANGE_ICONS.top },
+  { to: 'middle', axis: 'vertical', label: 'Align middles', path: ARRANGE_ICONS.middle },
+  { to: 'end', axis: 'vertical', label: 'Align bottom', path: ARRANGE_ICONS.bottom },
+  { to: 'spread', axis: 'horizontal', label: 'Distribute horizontally', path: ARRANGE_ICONS.spreadAcross },
+  { to: 'spread', axis: 'vertical', label: 'Distribute vertically', path: ARRANGE_ICONS.spreadDown },
+] as const;
 
 /** Where a pointer is on the page, whatever the board's zoom. */
 function pagePoint(event: PointerEvent<HTMLDivElement>): Point {
@@ -396,6 +408,9 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
   const flip = async (axis: 'horizontal' | 'vertical') => {
     // The page mirrors them and answers with the styles that did it.
     if (await saveSelected()) post({ type: 'od-edit-flip', ids: chosenRef.current, axis });
+  };
+  const arrange = async (to: 'start' | 'middle' | 'end' | 'spread', axis: 'horizontal' | 'vertical') => {
+    if (await saveSelected()) post({ type: 'od-edit-arrange', ids: chosenRef.current, to, axis });
   };
   const groupName = () => `group-${randomUUID().slice(0, 8)}`;
 
@@ -748,6 +763,13 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
                   {t(contrast.good ? 'Contrast {ratio}: good' : 'Contrast {ratio}: poor', { ratio: contrast.ratio.toFixed(1) })}
                 </span>
               ) : null}
+            </div>
+          ) : null}
+          {chosen.length > 1 ? (
+            <div className={styles.arrange} role="toolbar" aria-label={t('Align')}>
+              {ARRANGEMENTS.filter(({ to }) => to !== 'spread' || chosen.length > 2).map(({ to, axis, label, path }) => (
+                <Button key={label} size="xs" variant="ghost" aria-label={t(label)} title={t(label)} disabled={busy} onClick={() => void arrange(to, axis)}><LineIcon path={path} /></Button>
+              ))}
             </div>
           ) : null}
           {chosen.length > 1 ? (
