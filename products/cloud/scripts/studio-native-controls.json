@@ -17,6 +17,7 @@
   "design-board/BoardPageEditor.tsx": {"button":1},
   "design-board/BoardPages.tsx": {"button":2},
   "design-board/DesignBoard.tsx": {"button":9},
+  "design-board/PageTweaks.tsx": {"button":1},
   "design-board/edit/ManualEditPanel.tsx": {"button":17},
   "motion/BrandKitInspector.tsx": {"button":1},
   "motion/GenerationParameters.tsx": {"button":1},

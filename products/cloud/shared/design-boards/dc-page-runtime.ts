@@ -132,7 +132,18 @@ export const DC_PAGE_RUNTIME = `// Runs this folder's .dc.html pages. Written by
     }
     if (tag === 'dc-import') {
       var definition = component(node.getAttribute('name') || '');
-      if (definition) return mount(key, definition, propsOf(node, scope));
+      if (definition) {
+        var mounted = mount(key, definition, propsOf(node, scope));
+        // On screen the import is what it became; that is where it can be picked.
+        var top = mounted.firstElementChild;
+        if (top) {
+          Array.from(node.attributes).forEach(function(attribute){
+            if (attribute.name.indexOf('data-od-') === 0) top.setAttribute(attribute.name, attribute.value);
+          });
+          if (node.hasAttribute('data-od-source-path')) top.setAttribute('data-od-component', node.getAttribute('name') || '');
+        }
+        return mounted;
+      }
       var size = (node.getAttribute('hint-size') || ',').split(',');
       var room = document.createElement('div');
       room.style.width = size[0];

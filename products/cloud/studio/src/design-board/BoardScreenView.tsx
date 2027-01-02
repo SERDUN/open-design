@@ -5,6 +5,7 @@ import { targetFromSnapshot, type PreviewCommentSnapshot } from './host/comments
 import { requestPreviewSnapshot } from './host/capture';
 import { FRAME_INSETS } from './board-geometry';
 import { SCREEN_SETTLE_MS, SNAPSHOT_TIMEOUT_MS, delay, loadImage } from './board-export';
+import { listenToPage } from './board-page-messages';
 import { BOARD_SCREEN_SANDBOX } from './board-screen-url';
 import styles from './DesignBoard.module.css';
 
@@ -19,6 +20,9 @@ export interface BoardScreenViewProps {
   /** The comment tool is on: a click names an element instead of using it. */
   commenting: boolean;
   onCommentTarget: (id: string, target: PreviewCommentTarget) => void;
+  /** A link was followed while the page is in use. */
+  onOpenPage: (file: string) => void;
+  onEscape: () => void;
   picture: string | undefined;
   /** Ask for a picture of this page once it has settled. */
   wantsPicture: boolean;
@@ -43,7 +47,7 @@ async function takePicture(frame: HTMLIFrameElement): Promise<string | null> {
 }
 
 export const BoardScreenView = memo(function BoardScreenView({
-  screen, url, live, interactive, commenting, onCommentTarget, picture, wantsPicture, missingLabel, title, onPicture,
+  screen, url, live, interactive, commenting, onCommentTarget, onOpenPage, onEscape, picture, wantsPicture, missingLabel, title, onPicture,
 }: BoardScreenViewProps) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const loadedUrlRef = useRef<string | null>(null);
@@ -80,6 +84,10 @@ export const BoardScreenView = memo(function BoardScreenView({
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [commenting, live, onCommentTarget, screen.id, screen.file]);
+
+  useEffect(() => (
+    interactive ? listenToPage(() => frameRef.current, { onOpenPage, onEscape }) : undefined
+  ), [interactive, onOpenPage, onEscape]);
 
   const { radius } = FRAME_INSETS[screen.frame];
   return (

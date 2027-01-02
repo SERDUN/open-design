@@ -6,19 +6,43 @@ export interface PageLayer {
   label: string;
   depth: number;
   parentId: string | null;
+  /** Holds other elements; its label tells what is in it. */
+  group: boolean;
+  /** The source has no words for it; what the page shows says more. */
+  unnamed?: boolean;
 }
 
 const NOT_A_LAYER = /^(script|style|link|meta|template|noscript|br|wbr|source|track|defs|helmet)$/i;
 /** Template tags that leave no element of their own on the page. */
 const SEE_THROUGH = /^(x-dc|sc-if|sc-for)$/i;
 
+const HOLE = /\{\{[^{}]*\}\}/g;
+
+/** The text in an element. Only a leaf shows its holes: they are all it has to say. */
+function words(el: Element, withoutHoles: boolean): string {
+  const parts: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === 3) parts.push(node.nodeValue ?? '');
+    else if (!(node instanceof Element) || !NOT_A_LAYER.test(node.tagName)) node.childNodes.forEach(walk);
+  };
+  el.childNodes.forEach(walk);
+  return (withoutHoles ? parts.join(' ').replace(HOLE, ' ') : parts.join(' ')).replace(/\s+/g, ' ').trim();
+}
+
+/** Short enough for one line of the list. */
+export const layerWords = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text);
+
 function layerLabel(el: Element): string {
   const named = el.getAttribute('data-od-label') || el.getAttribute('aria-label') || el.getAttribute('alt');
   if (named?.trim()) return named.trim();
-  const text = el.childElementCount === 0 ? el.textContent?.replace(/\s+/g, ' ').trim() : '';
-  if (text) return text.length > 40 ? `${text.slice(0, 40)}…` : text;
-  const name = el.id || (el.getAttribute('class') ?? '').trim().split(/\s+/)[0];
   const tag = el.tagName.toLowerCase();
+  if (tag === 'svg') return 'SVG';
+  if (tag === 'dc-import') return el.getAttribute('name') ?? tag;
+  const leaf = el.childElementCount === 0;
+  const name = el.id || (el.getAttribute('class') ?? '').trim().split(/\s+/)[0];
+  if (name && !leaf) return `${tag} · ${name}`;
+  const text = words(el, !leaf);
+  if (text) return layerWords(text);
   return name ? `${tag} · ${name}` : tag;
 }
 
@@ -34,7 +58,14 @@ export function readPageLayers(annotatedHtml: string): PageLayer[] {
         continue;
       }
       const id = el.getAttribute('data-od-id') ?? el.getAttribute(MANUAL_EDIT_SOURCE_PATH_ATTR);
-      if (id) layers.push({ id, label: layerLabel(el), depth, parentId });
+      if (id) {
+        const label = layerLabel(el);
+        layers.push({
+          id, label, depth, parentId,
+          group: el.childElementCount > 0 && !/^svg$/i.test(el.tagName),
+          ...(label === el.tagName.toLowerCase() || label.includes('{{') ? { unnamed: true } : {}),
+        });
+      }
       // The insides of a drawing are strokes, not layers.
       if (el.tagName.toLowerCase() !== 'svg') walk(el, id ? depth + 1 : depth, id ?? parentId);
     }

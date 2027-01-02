@@ -1,5 +1,6 @@
 import { afterHeadOpen, beforeBodyClose, boardPageHtml } from '../../../../shared/design-board-page';
 import {
+  MANUAL_EDIT_CANVAS_SELECTOR,
   MANUAL_EDIT_DISCOVERY_SELECTOR,
   MANUAL_EDIT_SOURCE_PATH_ATTR,
   buildManualEditBridge,
@@ -18,7 +19,7 @@ function sourcePath(element: Element): string {
 /** Note on every editable element where it stands in the source, before any script moves it. */
 function withSourcePaths(html: string): string {
   const page = new DOMParser().parseFromString(html, 'text/html');
-  for (const element of page.body.querySelectorAll(MANUAL_EDIT_DISCOVERY_SELECTOR)) {
+  for (const element of page.body.querySelectorAll(`${MANUAL_EDIT_DISCOVERY_SELECTOR}, ${MANUAL_EDIT_CANVAS_SELECTOR}`)) {
     const path = sourcePath(element);
     if (path && !element.hasAttribute(MANUAL_EDIT_SOURCE_PATH_ATTR)) element.setAttribute(MANUAL_EDIT_SOURCE_PATH_ATTR, path);
   }

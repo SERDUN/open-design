@@ -51,7 +51,10 @@ import { ShapeDrawing } from './BoardShapeView';
 import { drawnBox, type DrawnBox, type DrawnShapeKind, type Point } from './board-geometry';
 import { BOARD_SCREEN_SANDBOX } from './board-screen-url';
 import { shapeElement } from './page-shapes';
-import { readPageLayers, textContrast } from './page-layers';
+import { MANUAL_EDIT_COMPONENT_ATTR } from './edit/bridge';
+import { layerWords, readPageLayers, textContrast, type PageLayer } from './page-layers';
+import { PageTweaks } from './PageTweaks';
+import { readPageTweaks, setPageTweak } from './page-tweaks';
 import styles from './DesignBoard.module.css';
 
 export interface BoardPageEditorHandle {
@@ -74,6 +77,8 @@ export interface BoardPageEditorProps {
   onDrawn: () => void;
   onSaved: () => Promise<unknown> | unknown;
   onClosed: () => void;
+  /** Leave this page for the one that holds this component. */
+  onOpenComponent: (file: string) => void;
 }
 
 interface ScrollPosition { canvasLeft: number; canvasTop: number; frameLeft: number; frameTop: number }
@@ -160,7 +165,7 @@ function contentPatch(target: ManualEditTarget, draft: ManualEditDraft, saved: M
  * saved source, because element ids are positions in the document.
  */
 export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditorProps>(function BoardPageEditor(
-  { projectId, file, sidebar, title, drawing, onDrawn, onSaved, onClosed },
+  { projectId, file, sidebar, title, drawing, onDrawn, onSaved, onClosed, onOpenComponent },
   ref,
 ) {
   const t = useT();
@@ -190,6 +195,8 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
   /** Every chosen element, first to last. `selected` is the only one, or the first. */
   const [chosen, setChosenState] = useState<readonly string[]>([]);
   const chosenRef = useRef<readonly string[]>([]);
+  /** Words typed since the page was loaded, which its layers do not know. */
+  const [typed, setTyped] = useState<ReadonlyMap<string, string>>(new Map());
   const [stroke, setStroke] = useState<{ start: Point; end: Point; even: boolean } | null>(null);
   const versionRef = useRef(0);
   const closingRef = useRef<Promise<void> | null>(null);
@@ -222,6 +229,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
     pendingStylesRef.current = null;
     select(null);
     setTargets(new Map());
+    setTyped(new Map());
     const html = buildSrcdoc(sourceRef.current, {
       ...(baseHrefRef.current ? { baseHref: baseHrefRef.current } : {}),
       editBridge: true,
@@ -495,8 +503,10 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
           const { id, value } = message;
           void edit((source) => applyManualEditPatch(source, { id, kind: 'set-text', value }), t('Edit page'))
             .then((saved) => {
+              if (saved) setTyped((current) => new Map(current).set(id, value));
               if (!saved) reload([id]);
               else if (selectedRef.current?.id === id) {
+                setSelectedState((current) => (current?.id === id ? { ...current, label: value, text: value } : current));
                 savedDraftRef.current = { ...savedDraftRef.current, text: value };
                 setDraft({ ...draftRef.current, text: value });
               }
@@ -596,6 +606,12 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
   const chosenGroups = new Set(chosen.map((id) => targets.get(id)?.attributes['data-od-group']));
   const chosenGroup = chosenGroups.size === 1 ? [...chosenGroups][0] : undefined;
   const layers = useMemo(() => (page ? readPageLayers(page.html) : []), [page]);
+  const tweaks = useMemo(() => (page && sourceRef.current ? readPageTweaks(sourceRef.current) : []), [page]);
+  /** What the layer says on screen: typed words, or what filled its holes. */
+  const layerText = (layer: PageLayer) => typed.get(layer.id)?.trim()
+    || (layer.unnamed ? layerWords(targets.get(layer.id)?.text ?? '') : '') || layer.label;
+  const component = selected?.attributes[MANUAL_EDIT_COMPONENT_ATTR];
+  const componentFile = component ? [...file.name.split('/').slice(0, -1), `${component}.dc.html`].join('/') : null;
   const liveSelected = selected ? { ...(targets.get(selected.id) ?? selected), ...selected } : null;
   const contrast = useMemo(() => {
     if (!liveSelected?.computedSummary) return null;
@@ -690,7 +706,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
                 type="button"
                 role="option"
                 aria-selected={chosen.includes(layer.id)}
-                className={styles.layer}
+                className={layer.group ? `${styles.layer} ${styles.layerGroup}` : styles.layer}
                 style={{ paddingInlineStart: 10 + Math.min(layer.depth, 12) * 12 }}
                 disabled={!targets.has(layer.id)}
                 onClick={(event) => {
@@ -698,7 +714,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
                   if (target) pick(target, event.shiftKey || event.metaKey || event.ctrlKey);
                 }}
               >
-                <span dir="auto">{layer.label}</span>
+                <span dir="auto">{layerText(layer)}</span>
               </button>
             ))}
           </div>
@@ -715,9 +731,13 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
               ) : (
                 <Button size="xs" variant="ghost" disabled={busy} onClick={() => void group()}>{t('Group')}</Button>
               )}
-              <Button size="xs" variant="ghost" disabled={busy} onClick={() => void flip('horizontal')}>{t('Flip horizontally')}</Button>
-              <Button size="xs" variant="ghost" disabled={busy} onClick={() => void flip('vertical')}>{t('Flip vertically')}</Button>
-              {chosen.length > 1 ? (
+              {component === undefined ? (
+                <>
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => void flip('horizontal')}>{t('Flip horizontally')}</Button>
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => void flip('vertical')}>{t('Flip vertically')}</Button>
+                </>
+              ) : null}
+              {chosen.length > 1 || component !== undefined ? (
                 <>
                   <Button size="xs" variant="ghost" disabled={busy} onClick={() => void remove()}>{t('Delete')}</Button>
                   <Button size="xs" variant="ghost" aria-label={t('Undo')} title={t('Undo')} disabled={busy || !history.undo} onClick={undo}><Icon name="undo" size={16} /></Button>
@@ -734,8 +754,25 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
           {chosen.length > 1 ? (
             <p className={styles.chosenHint} role="status">{t('{n} elements selected', { n: chosen.length })}{error ? ` ${error}` : ''}</p>
           ) : null}
-          {/* One panel edits one element; several have only the actions above. */}
-          <div className={styles.properties} hidden={chosen.length > 1}>
+          {component && componentFile && chosen.length === 1 ? (
+            <div className={styles.componentNote} data-testid="board-component">
+              <p>{t('This is the component {name}. A change to it shows on every screen that uses it.', { name: component })}</p>
+              <Button size="xs" variant="secondary" onClick={() => void close().then(() => onOpenComponent(componentFile))}>{t('Edit component')}</Button>
+            </div>
+          ) : null}
+          {!selected && tweaks.length > 0 ? (
+            <PageTweaks
+              title={t('Tweaks')}
+              tweaks={tweaks}
+              disabled={busy}
+              onChange={(name, value) => {
+                void edit((source) => setPageTweak(source, name, value), t('Tweaks')).then((saved) => { if (saved) reload([]); });
+              }}
+            />
+          ) : null}
+          {/* One panel edits one element; several have only the actions above, and
+              a component is changed in its own file. */}
+          <div className={styles.properties} hidden={chosen.length > 1 || component !== undefined}>
             <ManualEditPanel
               targets={[...targets.values()]}
               selectedTarget={selected}

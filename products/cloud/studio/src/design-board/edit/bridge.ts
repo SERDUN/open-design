@@ -1,5 +1,9 @@
 export const MANUAL_EDIT_DISCOVERY_SELECTOR =
   'main, nav, section, article, aside, header, footer, div, h1, h2, h3, h4, h5, h6, p, a, button, img, ul, ol, li, dl, dt, dd, table, thead, tbody, tfoot, tr, td, th, caption, blockquote, figure, figcaption, label, summary, pre, code, strong, em, b, i, small, mark, span';
+/** What else has a place in the source and can be chosen on the board: drawings and components. */
+export const MANUAL_EDIT_CANVAS_SELECTOR = 'svg, dc-import';
+/** Set by the component runtime on what a `<dc-import>` became. */
+export const MANUAL_EDIT_COMPONENT_ATTR = 'data-od-component';
 export const MANUAL_EDIT_SOURCE_PATH_ATTR = 'data-od-source-path';
 export const MANUAL_EDIT_HOST_NODE_SELECTOR = [
   '[data-od-sandbox-shim]',
@@ -174,6 +178,7 @@ export function buildManualEditBridge(enabled: boolean): string {
   var discoverySelector = ${JSON.stringify(MANUAL_EDIT_DISCOVERY_SELECTOR)};
   var hostNodeSelector = ${JSON.stringify(MANUAL_EDIT_HOST_NODE_SELECTOR)};
   var sourcePathAttr = ${JSON.stringify(MANUAL_EDIT_SOURCE_PATH_ATTR)};
+  var componentAttr = ${JSON.stringify(MANUAL_EDIT_COMPONENT_ATTR)};
   var styleProps = ['fontFamily','fontSize','fontWeight','color','textAlign','lineHeight','letterSpacing','width','height','minHeight','gap','flexDirection','justifyContent','alignItems','backgroundColor','opacity','padding','paddingTop','paddingRight','paddingBottom','paddingLeft','margin','marginTop','marginRight','marginBottom','marginLeft','border','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderStyle','borderColor','borderRadius','transform','display'];
   function isHostNode(el){
     return !!(el && el.matches && el.matches(hostNodeSelector));
@@ -268,8 +273,12 @@ export function buildManualEditBridge(enabled: boolean): string {
     });
   }
   function isDiscoveryTarget(el){
-    return !!(el && el.matches && el.matches(discoverySelector));
+    return !!(el && el.matches && el.matches(currentDiscoverySelector()));
   }
+  function currentDiscoverySelector(){
+    return canvasTools ? discoverySelector + ', svg, [' + componentAttr + ']' : discoverySelector;
+  }
+  function isComponent(el){ return !!(el && el.hasAttribute && el.hasAttribute(componentAttr)); }
   function isTextLeaf(el){
     var text = (el.textContent || '').trim();
     if (!text) return false;
@@ -279,6 +288,7 @@ export function buildManualEditBridge(enabled: boolean): string {
     var explicit = el.getAttribute('data-od-edit');
     if (explicit) return explicit;
     var tag = el.tagName ? el.tagName.toLowerCase() : '';
+    if (tag === 'svg' || isComponent(el)) return 'container';
     if (tag === 'a') return 'link';
     if (tag === 'img') return 'image';
     if (isTextLeaf(el)) return 'text';
@@ -465,7 +475,8 @@ export function buildManualEditBridge(enabled: boolean): string {
       label: labelFor(el, id, kind),
       tagName: el.tagName ? el.tagName.toLowerCase() : 'element',
       className: typeof el.className === 'string' ? el.className : '',
-      text: (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 180),
+      // As laid out, so words of neighbouring blocks do not run together.
+      text: ((canvasTools && el.innerText) || el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 180),
       rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
       fields: fields,
       attributes: attrsFor(el),
@@ -482,7 +493,7 @@ export function buildManualEditBridge(enabled: boolean): string {
   }
   function allTargets(){
     annotateBrandKitRuntimeTargets();
-    var nodes = document.body ? document.body.querySelectorAll(discoverySelector) : [];
+    var nodes = document.body ? document.body.querySelectorAll(currentDiscoverySelector()) : [];
     var targets = [];
     for (var i = 0; i < nodes.length; i++) {
       var rect = nodes[i].getBoundingClientRect();
@@ -675,6 +686,12 @@ export function buildManualEditBridge(enabled: boolean): string {
     layer.replaceChildren();
     renderSelectedChrome(layer, targetFrom(selectedEl, false));
     renderAlsoSelected(layer);
+    // A change reaches every copy, so show which ones there are.
+    if (canvasTools && selectedEl.hasAttribute(sourcePathAttr)) {
+      document.querySelectorAll('[' + sourcePathAttr + '="' + cssEscapeId(selectedEl.getAttribute(sourcePathAttr)) + '"]').forEach(function(copy){
+        if (copy !== selectedEl) renderBox(layer, targetFrom(copy, false), 'selected');
+      });
+    }
   }
   function renderAlsoSelected(layer){
     alsoSelectedIds.forEach(function(id){
@@ -855,7 +872,9 @@ export function buildManualEditBridge(enabled: boolean): string {
     annotateBrandKitRuntimeTargets();
     var el = event.target;
     while (el && el !== document.documentElement) {
-      if (el !== document.body && el !== document.documentElement && isSourceMappable(el) && isDiscoveryTarget(el)) {
+      // An icon is picked with the button or link it belongs to.
+      var ownIcon = el.localName === 'svg' && el.closest('a, button');
+      if (el !== document.body && !ownIcon && isSourceMappable(el) && isDiscoveryTarget(el)) {
         return el;
       }
       el = el.parentElement;
@@ -990,9 +1009,13 @@ export function buildManualEditBridge(enabled: boolean): string {
   }
   function camelToKebab(name){ return String(name).replace(/[A-Z]/g, function(m){ return '-' + m.toLowerCase(); }); }
   function cssEscapeId(value){ if (typeof CSS !== 'undefined' && CSS.escape) return CSS.escape(value); return String(value).replace(/"/g, '\\\\"'); }
+  // A repeated element is on the page several times under one id; the one that
+  // was clicked is the one meant.
+  var pickedEl = null;
   function findById(id){
     if (!id) return null;
     if (id === '__body__') return document.body;
+    if (canvasTools && pickedEl && pickedEl.isConnected && stableId(pickedEl) === id) return pickedEl;
     var el = document.querySelector('[data-od-id="' + cssEscapeId(id) + '"]')
           || document.querySelector('[data-od-runtime-id="' + cssEscapeId(id) + '"]')
           || document.querySelector('[' + sourcePathAttr + '="' + cssEscapeId(id) + '"]');
@@ -1160,13 +1183,15 @@ export function buildManualEditBridge(enabled: boolean): string {
   document.addEventListener('pointerdown', function(ev){
     if (!enabled || (ev.button !== undefined && ev.button !== 0)) return;
     var edge = resizeEdgeAt(ev);
+    pickedEl = edge ? pickedEl : closestTarget(ev);
     if (activeTextEdit) {
       if (!edge) return;
       finishActiveTextEdit(true);
     }
     if (ev.target && ev.target.closest && ev.target.closest('[data-od-editing="true"]')) return;
     var el = edge ? findById(selectedTargetId) : closestTarget(ev);
-    if (!el) { dragPending = null; return; }
+    // What a component looks like is up to its own file.
+    if (!el || isComponent(el)) { dragPending = null; return; }
     var set = edge ? [el] : dragSetFor(el);
     dragPending = {
       el: el,
@@ -1186,7 +1211,7 @@ export function buildManualEditBridge(enabled: boolean): string {
   // The handles on the right and bottom of the selected element change its size.
   function resizeEdgeAt(ev){
     var selectedEl = canvasTools && !alsoSelectedIds.length && selectedTargetId ? findById(selectedTargetId) : null;
-    if (!selectedEl || !selectedEl.offsetWidth) return '';
+    if (!selectedEl || !selectedEl.offsetWidth || isComponent(selectedEl)) return '';
     var rect = selectedEl.getBoundingClientRect();
     var near = function(x, y){ return Math.abs(ev.clientX - x) <= 7 && Math.abs(ev.clientY - y) <= 7; };
     if (near(rect.right, rect.bottom)) return 'xy';
