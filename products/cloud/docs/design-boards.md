@@ -38,3 +38,6 @@ and refuses them.
   Ctrl or Cmd places it freely. Duplicating a page copies its file. Shortcuts:
   Ctrl/Cmd+D duplicate, Ctrl/Cmd+G group, `[` and `]` send to back and bring to
   front, arrows move by 10, with Shift by 50.
+- **Export** downloads a PNG of the board or the selection, a PDF with one page per
+  screen, or a ZIP of the project. A PDF page is a picture with the words laid over
+  it unseen, so the text can be selected and searched.

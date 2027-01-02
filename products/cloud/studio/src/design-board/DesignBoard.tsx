@@ -30,14 +30,14 @@ import {
 import type { PreviewComment, PreviewCommentTarget } from './host/comments';
 import { useT } from './host/i18n';
 import { fetchDesignBoard, saveDesignBoard } from './host/boards';
-import { downloadFile, fetchProjectFileText, writeProjectTextFile } from './host/files';
+import { downloadFile, downloadProjectArchive, fetchProjectFileText, writeProjectTextFile } from './host/files';
 import type { ProjectFile } from './host/files';
 import { randomUUID } from './host/uuid';
 import { useVisibilityPolling } from '../hooks/useVisibilityPolling';
 import { Icon, type IconName } from './host/Icon';
 import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
 import { BoardScreenView } from './BoardScreenView';
-import { exportBoardImage, screenTitle } from './board-export';
+import { boardSelection, exportBoardImage, exportBoardPdf, screenTitle } from './board-export';
 import {
   FRAME_INSETS,
   alignItems,
@@ -379,6 +379,7 @@ export function DesignBoard({
   const [request, setRequest] = useState('');
   const [sending, setSending] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const ready = status === 'ready' && stored !== null;
@@ -497,6 +498,7 @@ export function DesignBoard({
     // Moving focus here also commits an open inline editor (blur).
     surfaceRef.current?.focus({ preventScroll: true });
     setAddMenuOpen(false);
+    setExportMenuOpen(false);
     const point = localPoint(event);
     const world = toWorld(point, viewport);
     const itemId = targetId(event.target, 'data-board-item');
@@ -833,23 +835,39 @@ export function DesignBoard({
     }));
   };
 
-  async function exportImage() {
+  async function exportBoard(format: 'png' | 'pdf', onlySelection: boolean) {
+    setExportMenuOpen(false);
     if (!stored || exporting) return;
     setExporting(true);
     try {
-      const result = await exportBoardImage(stored, urlFor, t('Group'));
+      const chosen = onlySelection ? boardSelection(stored, selection) : stored;
+      const result = format === 'pdf'
+        ? await exportBoardPdf(chosen, urlFor)
+        : await exportBoardImage(chosen, urlFor, t('Group'));
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const target = `${path.split('/').pop()!.replace(/\.board\.json$/i, '')}-${stamp}.png`;
+      const target = `${path.split('/').pop()!.replace(/\.board\.json$/i, '')}-${stamp}.${format}`;
       if (!result) {
-        setNotice(t('Image capture failed. Please try again or use your browser\'s screenshot tool.'));
+        setNotice(t('The export did not work. Try again.'));
         return;
       }
       downloadFile(target, new Blob([Uint8Array.from(atob(result.base64), (char) => char.charCodeAt(0))], {
-        type: 'image/png',
+        type: format === 'pdf' ? 'application/pdf' : 'image/png',
       }));
       if (result.failed > 0) setNotice(t('Image saved, but {n} screens could not be captured', { n: result.failed }));
     } catch {
-      setNotice(t('Image capture failed. Please try again or use your browser\'s screenshot tool.'));
+      setNotice(t('The export did not work. Try again.'));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function exportArchive() {
+    setExportMenuOpen(false);
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const saved = await downloadProjectArchive(projectId);
+      if (!saved) setNotice(t('The export did not work. Try again.'));
     } finally {
       setExporting(false);
     }
@@ -873,6 +891,7 @@ export function DesignBoard({
       else if (interactiveId) setInteractiveId(null);
       else if (pageEditId) void pageEditorRef.current?.close();
       else if (addMenuOpen) setAddMenuOpen(false);
+      else if (exportMenuOpen) setExportMenuOpen(false);
       else {
         setGesture(null);
         setTool('select');
@@ -992,12 +1011,28 @@ export function DesignBoard({
         {readOnly ? null : (
           <>
             <span className={styles.separator} />
-            <ToolButton
-              icon={exporting ? 'spinner' : 'download'}
-              label={t('Export as image')}
-              disabled={exporting || board.items.length === 0}
-              onClick={() => void exportImage()}
-            />
+            <div className={styles.menuAnchor}>
+              <ToolButton
+                icon={exporting ? 'spinner' : 'download'}
+                label={t('Export')}
+                active={exportMenuOpen}
+                disabled={exporting || board.items.length === 0}
+                onClick={() => setExportMenuOpen(!exportMenuOpen)}
+              />
+              {exportMenuOpen ? (
+                <div className={styles.menu} data-testid="board-export-menu">
+                  <Button variant="plain" type="button" className={styles.menuItem} onClick={() => void exportBoard('png', false)}>{t('Export as image')}</Button>
+                  <Button variant="plain" type="button" className={styles.menuItem} onClick={() => void exportBoard('pdf', false)}>{t('Export as PDF')}</Button>
+                  {selectedItems.length > 0 ? (
+                    <Button variant="plain" type="button" className={styles.menuItem} onClick={() => void exportBoard('png', true)}>{t('Export selection as image')}</Button>
+                  ) : null}
+                  {selectedScreens.length > 0 ? (
+                    <Button variant="plain" type="button" className={styles.menuItem} onClick={() => void exportBoard('pdf', true)}>{t('Export selection as PDF')}</Button>
+                  ) : null}
+                  <Button variant="plain" type="button" className={styles.menuItem} onClick={() => void exportArchive()}>{t('Download as .zip')}</Button>
+                </div>
+              ) : null}
+            </div>
             <span
               className={state.saveState === 'error' ? styles.saveError : styles.saveState}
               role="status"

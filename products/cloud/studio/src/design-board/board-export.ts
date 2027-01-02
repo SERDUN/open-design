@@ -9,11 +9,15 @@ import {
   padRect,
   type Rect,
 } from './board-geometry';
+import { buildPicturePdf, type PageWord, type PdfPage } from './board-pdf';
 import { BOARD_SCREEN_SANDBOX } from './board-screen-url';
 
 /** Pages keep painting after `load` (fonts, first render); give them a moment. */
 export const SCREEN_SETTLE_MS = 700;
 const LOAD_TIMEOUT_MS = 15_000;
+/** The page may have to fetch its fonts and images again to put them in. */
+export const SNAPSHOT_TIMEOUT_MS = 20_000;
+const WORDS_TIMEOUT_MS = 5_000;
 const PARALLEL_CAPTURES = 3;
 const MAX_EXPORT_SIDE = 8_000;
 const NOTE_FILL = { yellow: '#fff3b0', green: '#d9f7c8', blue: '#d6e8ff', pink: '#ffdce8' } as const;
@@ -29,8 +33,30 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
+interface Capture { image: HTMLImageElement; words: PageWord[] }
+
+function requestWords(frame: HTMLIFrameElement): Promise<PageWord[]> {
+  return new Promise((resolve) => {
+    const id = `words-${Math.random().toString(36).slice(2)}`;
+    const finish = (words: PageWord[]) => {
+      clearTimeout(timer);
+      window.removeEventListener('message', listen);
+      resolve(words);
+    };
+    const listen = (event: MessageEvent) => {
+      const data = event.data as { type?: string; id?: string; words?: PageWord[] } | null;
+      if (event.source !== frame.contentWindow || data?.type !== 'od:page-words:result' || data.id !== id) return;
+      finish(data.words ?? []);
+    };
+    // The picture is worth having without its words.
+    const timer = setTimeout(() => finish([]), WORDS_TIMEOUT_MS);
+    window.addEventListener('message', listen);
+    frame.contentWindow?.postMessage({ type: 'od:page-words', id }, '*');
+  });
+}
+
 /** Render one page out of sight, at its real size, and take its picture. */
-async function captureScreen(screen: DesignBoardScreen, url: string): Promise<HTMLImageElement | null> {
+async function captureScreen(screen: DesignBoardScreen, url: string, withWords: boolean): Promise<Capture | null> {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', BOARD_SCREEN_SANDBOX);
   frame.setAttribute('aria-hidden', 'true');
@@ -46,13 +72,97 @@ async function captureScreen(screen: DesignBoardScreen, url: string): Promise<HT
     document.body.appendChild(frame);
     if (!await loaded) return null;
     await delay(SCREEN_SETTLE_MS);
-    const snapshot = await requestPreviewSnapshot(frame);
-    return snapshot ? await loadImage(snapshot.dataUrl) : null;
+    const snapshot = await requestPreviewSnapshot(frame, SNAPSHOT_TIMEOUT_MS);
+    if (!snapshot) return null;
+    return { image: await loadImage(snapshot.dataUrl), words: withWords ? await requestWords(frame) : [] };
   } catch {
     return null;
   } finally {
     frame.remove();
   }
+}
+
+type ScreenUrl = (screen: DesignBoardScreen) => string | null;
+
+async function captureScreens(
+  screens: readonly DesignBoardScreen[],
+  urlFor: ScreenUrl,
+  withWords = false,
+): Promise<Map<string, Capture>> {
+  const captures = new Map<string, Capture>();
+  const pending = [...screens];
+  await Promise.all(Array.from({ length: PARALLEL_CAPTURES }, async () => {
+    for (let screen = pending.shift(); screen; screen = pending.shift()) {
+      const url = urlFor(screen);
+      const capture = url ? await captureScreen(screen, url, withWords) : null;
+      if (capture) captures.set(screen.id, capture);
+    }
+  }));
+  return captures;
+}
+
+/** Only the chosen items, with the groups and arrows that still make sense. */
+export function boardSelection(board: DesignBoardDocument, ids: ReadonlySet<string>): DesignBoardDocument {
+  const items = board.items.filter((item) => ids.has(item.id));
+  const kept = new Set(items.map((item) => item.id));
+  return {
+    ...board,
+    items,
+    connectors: board.connectors.filter((connector) => kept.has(connector.from) && kept.has(connector.to)),
+  };
+}
+
+/** Screens the way a person reads the board: row by row, then left to right. */
+export function readingOrder(screens: readonly DesignBoardScreen[]): DesignBoardScreen[] {
+  const rows: DesignBoardScreen[][] = [];
+  for (const screen of [...screens].sort((a, b) => a.y - b.y)) {
+    const row = rows.at(-1);
+    // Same row while its top is above the middle of the row's first screen.
+    if (row && screen.y < row[0]!.y + row[0]!.h / 2) row.push(screen);
+    else rows.push([screen]);
+  }
+  return rows.flatMap((row) => row.sort((a, b) => a.x - b.x));
+}
+
+function pixels(image: HTMLImageElement): PdfPage['picture'] {
+  const canvas = document.createElement('canvas');
+  const [width, height] = [canvas.width, canvas.height] = [image.naturalWidth, image.naturalHeight];
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, width, height);
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, width, height);
+  const rgb = new Uint8Array(width * height * 3);
+  for (let from = 0, to = 0; from < data.length; from += 4, to += 3) {
+    rgb[to] = data[from]!;
+    rgb[to + 1] = data[from + 1]!;
+    rgb[to + 2] = data[from + 2]!;
+  }
+  return { width, height, rgb };
+}
+
+function toBase64(bytes: Uint8Array): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(new Blob([bytes as BlobPart]));
+  });
+}
+
+/** One PDF page per screen, at the screen's own size, without device frames. */
+export async function exportBoardPdf(
+  board: DesignBoardDocument,
+  urlFor: ScreenUrl,
+): Promise<BoardExportResult | null> {
+  const screens = readingOrder(board.items.filter((item): item is DesignBoardScreen => item.type === 'screen'));
+  const captures = await captureScreens(screens, urlFor, true);
+  const pages = screens.flatMap((screen): PdfPage[] => {
+    const capture = captures.get(screen.id);
+    return capture ? [{ w: screen.w, h: screen.h, picture: pixels(capture.image), words: capture.words }] : [];
+  });
+  if (pages.length === 0) return null;
+  return { base64: await toBase64(await buildPicturePdf(pages)), failed: screens.length - pages.length };
 }
 
 function wrapText(context: CanvasRenderingContext2D, text: string, width: number): string[] {
@@ -87,7 +197,7 @@ export interface BoardExportResult {
 
 export async function exportBoardImage(
   board: DesignBoardDocument,
-  urlFor: (screen: DesignBoardScreen) => string | null,
+  urlFor: ScreenUrl,
   untitledGroup: string,
 ): Promise<BoardExportResult | null> {
   const content = boardRect(board);
@@ -96,15 +206,7 @@ export async function exportBoardImage(
   const scale = Math.min(1, MAX_EXPORT_SIDE / Math.max(area.w, area.h));
 
   const screens = board.items.filter((item): item is DesignBoardScreen => item.type === 'screen');
-  const images = new Map<string, HTMLImageElement>();
-  const pending = [...screens];
-  await Promise.all(Array.from({ length: PARALLEL_CAPTURES }, async () => {
-    for (let screen = pending.shift(); screen; screen = pending.shift()) {
-      const url = urlFor(screen);
-      const image = url ? await captureScreen(screen, url) : null;
-      if (image) images.set(screen.id, image);
-    }
-  }));
+  const captures = await captureScreens(screens, urlFor);
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(area.w * scale));
@@ -156,7 +258,7 @@ export async function exportBoardImage(
     context.clip();
     context.fillStyle = '#ffffff';
     context.fillRect(item.x, item.y, item.w, item.h);
-    const image = images.get(item.id);
+    const image = captures.get(item.id)?.image;
     if (image) context.drawImage(image, item.x, item.y, item.w, item.h);
     context.restore();
     context.fillStyle = '#494949';
@@ -191,6 +293,6 @@ export async function exportBoardImage(
   }
   return {
     base64: canvas.toDataURL('image/png').split(',')[1] ?? '',
-    failed: screens.length - images.size,
+    failed: screens.length - captures.size,
   };
 }

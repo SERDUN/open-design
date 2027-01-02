@@ -4,7 +4,7 @@ import type { PreviewCommentTarget } from './host/comments';
 import { targetFromSnapshot, type PreviewCommentSnapshot } from './host/comments';
 import { requestPreviewSnapshot } from './host/capture';
 import { FRAME_INSETS } from './board-geometry';
-import { SCREEN_SETTLE_MS, delay, loadImage } from './board-export';
+import { SCREEN_SETTLE_MS, SNAPSHOT_TIMEOUT_MS, delay, loadImage } from './board-export';
 import { BOARD_SCREEN_SANDBOX } from './board-screen-url';
 import styles from './DesignBoard.module.css';
 
@@ -29,7 +29,7 @@ export interface BoardScreenViewProps {
 }
 
 async function takePicture(frame: HTMLIFrameElement): Promise<string | null> {
-  const snapshot = await requestPreviewSnapshot(frame);
+  const snapshot = await requestPreviewSnapshot(frame, SNAPSHOT_TIMEOUT_MS);
   if (!snapshot) return null;
   const image = await loadImage(snapshot.dataUrl);
   const scale = Math.min(1, PICTURE_MAX_SIDE / Math.max(image.naturalWidth, image.naturalHeight, 1));
