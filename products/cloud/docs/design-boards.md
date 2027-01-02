@@ -62,3 +62,5 @@ and refuses them.
   while nothing is selected. A component is picked as a whole and changed in its file.
 - **Documents** (`.md`, `.svg`) are added from the plus menu, never by themselves.
   Studio has no sketch editor, so a `.sketch.json` from an import shows only its name.
+- **A screen from a document.** The Agent gets the selected cards and the name of the
+  new page. The board keeps a place for it until the file is written.
