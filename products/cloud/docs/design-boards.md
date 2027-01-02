@@ -53,3 +53,5 @@ and refuses them.
   runtime written next to them when the source has none
   (`shared/design-boards/dc-page-runtime.ts`). It does not cover `x-import`. Pictures
   and link cards placed directly on the canvas are left out.
+- **Where it is.** Board stands before the pages in the editor's header. Coming back
+  from a page shows that page on the board.

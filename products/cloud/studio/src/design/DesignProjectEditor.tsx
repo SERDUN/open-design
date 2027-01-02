@@ -355,6 +355,8 @@ export function DesignProjectEditor({
   const [visibilityBusy, setVisibilityBusy] = useState(false);
   const [activeFile, setActiveFile] = useState<string>('');
   const [boardChoice, setBoardChoice] = useState(false);
+  /** The page to show on the board when coming back from it. */
+  const [boardFocus, setBoardFocus] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'preview' | 'code'>(controlledViewMode ?? 'preview');
   const [viewportId, setViewportId] = useState<DesignViewportId>(controlledViewport ?? 'desktop');
   const [rotated, setRotated] = useState(false);
@@ -1500,6 +1502,7 @@ export function DesignProjectEditor({
       aria-pressed={boardOpen}
       icon={<RiArtboard2Line size={14} />}
       onClick={() => {
+        if (!boardOpen && boardChoice === false) setBoardFocus(activeFile);
         setBoardChoice(!boardOpen);
       }}
     >
@@ -1853,6 +1856,8 @@ export function DesignProjectEditor({
             onComments={setComments}
             onRefresh={refresh}
             onOpenFile={openFile}
+            focusFile={boardFocus}
+            onFocused={() => setBoardFocus(null)}
             promptOptions={promptOptions}
             artifactId={artifactId}
             onAttachToChat={onAttachToChat}
