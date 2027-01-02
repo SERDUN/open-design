@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef, type CSSProperties } from 'react';
 import type { DesignBoardScreen } from '../../../shared/design-board';
+import type { PreviewCommentTarget } from './host/comments';
+import { targetFromSnapshot, type PreviewCommentSnapshot } from './host/comments';
 import { requestPreviewSnapshot } from './host/capture';
 import { FRAME_INSETS } from './board-geometry';
 import { SCREEN_SETTLE_MS, delay, loadImage } from './board-export';
@@ -14,6 +16,9 @@ export interface BoardScreenViewProps {
   url: string | null;
   live: boolean;
   interactive: boolean;
+  /** The comment tool is on: a click names an element instead of using it. */
+  commenting: boolean;
+  onCommentTarget: (id: string, target: PreviewCommentTarget) => void;
   picture: string | undefined;
   /** Ask for a picture of this page once it has settled. */
   wantsPicture: boolean;
@@ -38,7 +43,7 @@ async function takePicture(frame: HTMLIFrameElement): Promise<string | null> {
 }
 
 export const BoardScreenView = memo(function BoardScreenView({
-  screen, url, live, interactive, picture, wantsPicture, missingLabel, title, onPicture,
+  screen, url, live, interactive, commenting, onCommentTarget, picture, wantsPicture, missingLabel, title, onPicture,
 }: BoardScreenViewProps) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const loadedUrlRef = useRef<string | null>(null);
@@ -62,6 +67,19 @@ export const BoardScreenView = memo(function BoardScreenView({
     // `requestPicture` reads the same values these dependencies name.
   }, [url, live, wantsPicture]);
 
+  useEffect(() => {
+    frameRef.current?.contentWindow?.postMessage({ type: 'od:comment-mode', enabled: commenting, mode: 'picker' }, '*');
+    if (!commenting) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as ({ type?: string } & Partial<PreviewCommentSnapshot>) | null;
+      if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
+      if (data?.type !== 'od:comment-target' || !data.selector || !data.position) return;
+      onCommentTarget(screen.id, targetFromSnapshot(screen.file, data as PreviewCommentSnapshot));
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [commenting, live, onCommentTarget, screen.id, screen.file]);
+
   const { radius } = FRAME_INSETS[screen.frame];
   return (
     <div className={styles.page} style={{ borderRadius: radius } as CSSProperties}>
@@ -72,9 +90,10 @@ export const BoardScreenView = memo(function BoardScreenView({
           title={title}
           sandbox={BOARD_SCREEN_SANDBOX}
           tabIndex={interactive ? 0 : -1}
-          className={interactive ? styles.pageInteractive : styles.pageFrame}
+          className={interactive || commenting ? styles.pageInteractive : styles.pageFrame}
           onLoad={() => {
             loadedUrlRef.current = url;
+            if (commenting) frameRef.current?.contentWindow?.postMessage({ type: 'od:comment-mode', enabled: true, mode: 'picker' }, '*');
             requestPicture();
           }}
         />

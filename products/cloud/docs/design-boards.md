@@ -32,3 +32,5 @@ and refuses them.
   and a properties panel. An element is saved when another one is selected or the
   page is closed; each save is one version and one undo step. If the file changed
   meanwhile, the stored version wins and the page is reloaded with a notice.
+- **Comments** are the project's own, so the ones made on the board and in the
+  preview are the same list.
