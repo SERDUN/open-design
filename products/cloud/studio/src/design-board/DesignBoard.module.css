@@ -534,6 +534,13 @@
   border-radius: 0;
 }
 
+.alongside {
+  margin: 0;
+  color: var(--motion-muted);
+  font-size: var(--od-text-sm);
+  overflow-wrap: anywhere;
+}
+
 .menuHeading {
   margin: var(--od-space-6) 0 0;
   padding: var(--od-space-8) var(--od-space-8) var(--od-space-4);

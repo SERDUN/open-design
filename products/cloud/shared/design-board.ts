@@ -703,6 +703,30 @@ export function removeDesignBoardItems(
   });
 }
 
+/**
+ * What arrows connect to a file: documents, sketches and words, also through
+ * one another. Another page ends the trail, because an arrow between two pages
+ * is a step in a flow and not what either is made from.
+ */
+export function relatedOnDesignBoard(board: DesignBoardDocument, file: string): { files: string[]; texts: string[] } {
+  const start = board.items.find((item) => designBoardItemFile(item) === file);
+  const related = { files: [] as string[], texts: [] as string[] };
+  if (!start) return related;
+  const byId = new Map(board.items.map((item) => [item.id, item]));
+  const seen = new Set([start.id]);
+  for (const id of seen) {
+    for (const { from, to } of board.connectors) {
+      const other = from === id ? to : to === id ? from : null;
+      const item = other && !seen.has(other) ? byId.get(other) : undefined;
+      if (!item || item.type === 'screen') continue;
+      seen.add(item.id);
+      if (item.type === 'file') related.files.push(item.file);
+      else if (item.text.trim()) related.texts.push(item.text.trim());
+    }
+  }
+  return related;
+}
+
 /** One page of the board, as a board of its own. */
 export function designBoardPageView(board: DesignBoardDocument, pageId: string | undefined): DesignBoardDocument {
   if (board.pages.length === 0) return board;

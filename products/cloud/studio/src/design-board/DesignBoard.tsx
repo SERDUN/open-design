@@ -33,6 +33,7 @@ import {
   freeDesignBoardSpot,
   hasDesignBoardLabel,
   moveToDesignBoardPage,
+  relatedOnDesignBoard,
   removeDesignBoardItems,
   removeDesignBoardPage,
   type DesignBoardDocument,
@@ -1108,6 +1109,14 @@ export function DesignBoard({
     const target = card.file.replace(/\.sketch\.json$/i, '.png');
     return target !== card.file && fileByName.has(target) ? target : null;
   }
+  /** What goes along with a task about these files because arrows connect it. */
+  const relatedTo = (names: readonly string[]) => {
+    const found = names.map((name) => relatedOnDesignBoard(stored ?? whole!, name));
+    return {
+      files: [...new Set(found.flatMap(({ files: linked }) => linked))].filter((name) => fileByName.has(name) && !names.includes(name)),
+      notes: new Set(found.flatMap(({ texts }) => texts)).size,
+    };
+  };
   async function sendTasks(tasks: BoardTask[]): Promise<boolean> {
     if (!onSendTask || sending || tasks.length === 0) return false;
     setSending(true);
@@ -1289,6 +1298,8 @@ export function DesignBoard({
     const next = session?.getState().board;
     if (next) setViewport(fitViewport(boardRect(designBoardPageView(next, pageId)), size));
   };
+  const askedAbout = [...presentScreens, ...(presentScreens.length === 0 ? presentCards : [])].map((item) => item.file);
+  const alongside = onSendTask && whole ? relatedTo(askedAbout) : { files: [], notes: 0 };
   const commonFrame = selectedScreens.every((screen) => screen.frame === selectedScreens[0]?.frame)
     ? selectedScreens[0]?.frame : undefined;
   const panning = tool === 'pan' || spaceHeld;
@@ -1948,6 +1959,16 @@ export function DesignBoard({
             ) : null}
             <Button variant="ghost" size="xs" onClick={removeSelection}>{t('Remove from board')}</Button>
           </div>
+          {alongside.files.length > 0 || alongside.notes > 0 ? (
+            <p className={styles.alongside} dir="auto" data-testid="board-alongside">
+              {t('The agent also gets what arrows connect here: {items}', {
+                items: [
+                  ...alongside.files.map((name) => name.split('/').pop()!),
+                  ...(alongside.notes > 0 ? [t('notes: {n}', { n: alongside.notes })] : []),
+                ].join(', '),
+              })}
+            </p>
+          ) : null}
           {onSendTask && presentScreens.length > 0 ? (
             <form
               className={styles.ask}
