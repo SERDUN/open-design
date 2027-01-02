@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { addNewDesignBoardScreens, emptyDesignBoard, type DesignBoardScreen } from '../../../shared/design-board';
 import {
+  alignItems,
   chooseLiveScreens,
   connectorLine,
+  distributeItems,
   expandToGroups,
   fitViewport,
+  outerRect,
+  reorderItems,
+  snapMove,
   toWorld,
   zoomAt,
 } from './board-geometry';
@@ -46,5 +51,40 @@ describe('board geometry', () => {
     const second = chooseLiveScreens({ screens, view, captured: first, pinned: new Set([[...first][0]!]), max: 8 });
     expect([...second].filter((id) => first.has(id))).toEqual([[...first][0]]);
     expect(chooseLiveScreens({ screens: screens.slice(0, 8), view: { x: 1e6, y: 0, w: 1, h: 1 }, captured: new Set(), pinned: new Set(), max: 8 }).size).toBe(8);
+  });
+
+  const three = {
+    ...board,
+    items: [
+      { ...screens[0]!, x: 0, y: 0, w: 100, h: 100 },
+      { ...screens[1]!, x: 130, y: 40, w: 100, h: 50, frame: 'phone' as const },
+      { ...screens[2]!, x: 500, y: 10, w: 200, h: 80 },
+    ],
+  };
+  const ids = new Set(three.items.map((item) => item.id));
+
+  it('aligns what is drawn, frames included', () => {
+    const rects = alignItems(three, ids, 'top').items.map(outerRect);
+    expect(new Set(rects.map((rect) => rect.y)).size).toBe(1);
+    const right = alignItems(three, ids, 'right').items.map(outerRect);
+    expect(new Set(right.map((rect) => rect.x + rect.w)).size).toBe(1);
+  });
+
+  it('spreads items with equal gaps and keeps the ends', () => {
+    const [a, b, c] = distributeItems(three, ids, 'x').items.map(outerRect);
+    expect([a!.x, c!.x]).toEqual([0, 500]);
+    expect(b!.x - (a!.x + a!.w)).toBe(c!.x - (b!.x + b!.w));
+  });
+
+  it('settles a move on a neighbour within reach only', () => {
+    const one = new Set([three.items[2]!.id]);
+    expect(snapMove(three, one, 0, -7, 6)).toEqual({ dx: 0, dy: -10, guides: [{ axis: 'y', at: 0 }] });
+    expect(snapMove(three, one, 60, 300, 6)).toEqual({ dx: 60, dy: 300, guides: [] });
+  });
+
+  it('changes paint order without touching positions', () => {
+    const first = three.items[0]!.id;
+    expect(reorderItems(three, new Set([first]), 'front').items.at(-1)!.id).toBe(first);
+    expect(reorderItems(three, new Set([three.items[2]!.id]), 'back').items[0]!.id).toBe(three.items[2]!.id);
   });
 });

@@ -18,7 +18,9 @@ import {
   DESIGN_BOARD_NOTE_COLORS,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
+  designBoardScreenId,
   designBoardVariantFiles,
+  freeDesignBoardSpot,
   removeDesignBoardItems,
   type DesignBoardDocument,
   type DesignBoardFrame,
@@ -28,7 +30,7 @@ import {
 import type { PreviewComment, PreviewCommentTarget } from './host/comments';
 import { useT } from './host/i18n';
 import { fetchDesignBoard, saveDesignBoard } from './host/boards';
-import { downloadFile } from './host/files';
+import { downloadFile, fetchProjectFileText, writeProjectTextFile } from './host/files';
 import type { ProjectFile } from './host/files';
 import { randomUUID } from './host/uuid';
 import { useVisibilityPolling } from '../hooks/useVisibilityPolling';
@@ -38,9 +40,11 @@ import { BoardScreenView } from './BoardScreenView';
 import { exportBoardImage, screenTitle } from './board-export';
 import {
   FRAME_INSETS,
+  alignItems,
   boardRect,
   chooseLiveScreens,
   connectorLine,
+  distributeItems,
   expandToGroups,
   fitViewport,
   groupRect,
@@ -49,10 +53,14 @@ import {
   outerRect,
   padRect,
   rectFromPoints,
+  reorderItems,
   resizeItem,
+  snapMove,
   toWorld,
   zoomAt,
+  type Alignment,
   type Point,
+  type Snap,
   type Viewport,
 } from './board-geometry';
 import { boardScreenUrl } from './board-screen-url';
@@ -69,7 +77,7 @@ type CommentCard =
 
 type Gesture =
   | { kind: 'pan'; start: Point; origin: Viewport }
-  | { kind: 'move'; start: Point; ids: Set<string>; dx: number; dy: number }
+  | { kind: 'move'; start: Point; ids: Set<string>; dx: number; dy: number; guides: Snap['guides'] }
   | { kind: 'resize'; start: Point; id: string; edge: 'x' | 'y' | 'xy'; dw: number; dh: number }
   | { kind: 'marquee'; start: Point; end: Point; keep: Set<string> }
   | { kind: 'connect'; from: string; end: Point };
@@ -104,6 +112,8 @@ const MAX_LIVE_SCREENS = 12;
 const EDITOR_WIDTH = 330;
 const VARIANT_COUNT = 3;
 const DRAG_THRESHOLD_PX = 3;
+const SNAP_PX = 6;
+const COPY_GAP = 120;
 const NOTE_SIZE = { w: 280, h: 160 };
 const PAGE_ASSET = /\.(css|m?js|jsx|svg|png|jpe?g|webp|gif|avif|woff2?)$/i;
 const LOADING: BoardSessionState = {
@@ -141,6 +151,27 @@ function applyGesture(board: DesignBoardDocument, gesture: Gesture | null): Desi
   if (gesture?.kind === 'move') return moveItems(board, gesture.ids, gesture.dx, gesture.dy);
   if (gesture?.kind === 'resize') return resizeItem(board, gesture.id, gesture.dw, gesture.dh);
   return board;
+}
+
+function blankPage(title: string): string {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+body { margin: 0; padding: 48px 32px; font-family: system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<main>
+<h1>${title}</h1>
+<p>…</p>
+</main>
+</body>
+</html>
+`;
 }
 
 function updateItem(board: DesignBoardDocument, id: string, change: (item: DesignBoardItem) => DesignBoardItem) {
@@ -253,6 +284,27 @@ function CommentEditor({ card, style, onSave, onSend, onRemove }: {
     </div>
   );
 }
+
+const ALIGNMENTS: readonly { to: Alignment; label: string; path: string }[] = [
+  { to: 'left', label: 'Align left', path: 'M4 4v16M8 7h12v4H8zM8 14h7v4H8z' },
+  { to: 'center', label: 'Align centers', path: 'M12 3v3M12 11v2M12 18v3M6 6h12v5H6zM8 13h8v5H8z' },
+  { to: 'right', label: 'Align right', path: 'M20 4v16M4 7h12v4H4zM9 14h7v4H9z' },
+  { to: 'top', label: 'Align top', path: 'M4 4h16M7 8h4v12H7zM14 8h4v7h-4z' },
+  { to: 'middle', label: 'Align middles', path: 'M3 12h3M11 12h2M18 12h3M6 6h5v12H6zM13 8h5v8h-5z' },
+  { to: 'bottom', label: 'Align bottom', path: 'M4 20h16M7 4h4v12H7zM14 9h4v7h-4z' },
+];
+
+const LineIcon = ({ path }: { path: string }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={path} />
+  </svg>
+);
+const LayerIcon = ({ front = false }: { front?: boolean }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
+    <rect x="4" y="4" width="11" height="11" rx="1" fill={front ? 'none' : 'currentColor'} />
+    <rect x="9" y="9" width="11" height="11" rx="1" fill={front ? 'currentColor' : 'var(--motion-panel)'} />
+  </svg>
+);
 
 const CursorIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden>
@@ -500,14 +552,16 @@ export function DesignBoard({
       setGesture({ kind: 'resize', start: world, id: hit, edge, dw: 0, dh: 0 });
       return;
     }
-    const members = expandToGroups(board, new Set([hit]));
+    // Ctrl or Cmd reaches one member of a group.
+    const single = event.ctrlKey || event.metaKey;
+    const members = single ? new Set([hit]) : expandToGroups(board, new Set([hit]));
     let next = new Set(selection);
     if (event.shiftKey) {
       const remove = selection.has(hit);
       for (const id of members) remove ? next.delete(id) : next.add(id);
-    } else if (!selection.has(hit)) next = members;
+    } else if (single || !selection.has(hit)) next = members;
     setSelection(next);
-    if (!readOnly && next.has(hit)) setGesture({ kind: 'move', start: world, ids: next, dx: 0, dy: 0 });
+    if (!readOnly && next.has(hit)) setGesture({ kind: 'move', start: world, ids: next, dx: 0, dy: 0, guides: [] });
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
@@ -535,7 +589,13 @@ export function DesignBoard({
       // A click with a slightly unsteady hand is still a click.
       if (idle && Math.hypot(dx, dy) * viewport.zoom < DRAG_THRESHOLD_PX) return;
       setGesture(current.kind === 'move'
-        ? { ...current, dx, dy }
+        // Holding Ctrl or Cmd places freely, without settling on neighbours.
+        ? {
+            ...current,
+            ...(event.ctrlKey || event.metaKey || !stored
+              ? { dx, dy, guides: [] }
+              : snapMove(stored, current.ids, dx, dy, SNAP_PX / viewport.zoom)),
+          }
         : { ...current, dw: current.edge === 'y' ? 0 : dx, dh: current.edge === 'x' ? 0 : dy });
     }
   }
@@ -631,6 +691,77 @@ export function DesignBoard({
       item.type === 'screen' && selection.has(item.id) ? { ...item, frame, ...DESIGN_BOARD_FRAME_SIZES[frame] } : item
     )),
   }));
+  /** Put a page this board just wrote where it belongs, even if auto-add saw it first. */
+  const placePage = (name: string, wanted: Pick<DesignBoardScreen, 'x' | 'y' | 'w' | 'h' | 'frame'>) => commit((current) => {
+    const others = current.items.filter((item) => item.type !== 'screen' || item.file !== name);
+    const place = { ...wanted, ...freeDesignBoardSpot(others, wanted) };
+    const board = addDesignBoardScreen(current, name, place);
+    return {
+      ...board,
+      items: board.items.map((item) => (item.type === 'screen' && item.file === name ? { ...item, ...place } : item)),
+    };
+  });
+  const freeName = (make: (index: number) => string): string => {
+    const taken = new Set(files.map((entry) => entry.name.toLowerCase()));
+    for (let index = 1; ; index += 1) {
+      const name = make(index);
+      if (!taken.has(name.toLowerCase())) return name;
+    }
+  };
+  const [filing, setFiling] = useState(false);
+  async function writePages(task: () => Promise<boolean>) {
+    if (readOnly || filing) return;
+    setFiling(true);
+    try {
+      if (!await task()) setNotice(t('Could not create the page.'));
+      await onRefreshFiles();
+    } finally {
+      setFiling(false);
+    }
+  }
+  const duplicateSelection = () => writePages(async () => {
+    let done = true;
+    const copies = new Set<string>();
+    for (const item of selectedItems) {
+      if (item.type === 'note') {
+        const id = `note-${randomUUID()}`;
+        const { groupId: _groupId, ...note } = item;
+        commit((current) => ({ ...current, items: [...current.items, { ...note, id, x: item.x + 40, y: item.y + 40 }] }));
+        copies.add(id);
+        continue;
+      }
+      const source = pageByName.has(item.file)
+        ? await fetchProjectFileText(projectId, item.file)
+        : null;
+      const base = item.file.replace(/\.html?$/i, '');
+      const name = freeName((index) => `${base}-copy${index === 1 ? '' : `-${index}`}.html`);
+      const saved = source === null ? null : await writeProjectTextFile(projectId, name, source);
+      if (!saved) {
+        done = false;
+        continue;
+      }
+      placePage(saved.name, { x: item.x + item.w + COPY_GAP, y: item.y, w: item.w, h: item.h, frame: item.frame });
+      copies.add(designBoardScreenId(saved.name));
+    }
+    if (copies.size > 0) setSelection(copies);
+    return done;
+  });
+  const createPage = () => writePages(async () => {
+    const dir = screens[0]?.file.includes('/') ? `${screens[0].file.split('/').slice(0, -1).join('/')}/` : '';
+    const name = freeName((index) => `${dir}page-${index}.html`);
+    const title = name.split('/').pop()!.replace(/\.html$/, '');
+    const saved = await writeProjectTextFile(projectId, name, blankPage(title));
+    if (!saved) return false;
+    // Look like the page next to it, in the middle of what is on screen.
+    const like = selectedScreens[0] ?? screens.at(-1);
+    const shape = { frame: like?.frame ?? 'none', w: like?.w ?? DESIGN_BOARD_FRAME_SIZES.none.w, h: like?.h ?? DESIGN_BOARD_FRAME_SIZES.none.h };
+    const right = boardRect(board ?? { ...stored!, items: [] });
+    placePage(saved.name, { ...shape, x: Math.round(right ? right.x + right.w + COPY_GAP : 0), y: Math.round(like?.y ?? 0) });
+    setSelection(new Set([designBoardScreenId(saved.name)]));
+    return true;
+  });
+  const align = (to: Alignment) => commit((current) => alignItems(current, selection, to));
+
   const zoomBy = (factor: number) => setViewport((current) => (
     current && zoomAt(current, { x: size.w / 2, y: size.h / 2 }, current.zoom * factor)
   ));
@@ -751,7 +882,10 @@ export function DesignBoard({
     else if (command && letter === 'y') session?.redo();
     else if (command && letter === 'a') setSelection(new Set(board?.items.map((item) => item.id)));
     else if (command && letter === 'g') event.shiftKey ? ungroupSelection() : groupSelection();
-    else if (command && (key === '=' || key === '+')) zoomBy(1.25);
+    else if (command && letter === 'd') void duplicateSelection();
+    else if (selection.size > 0 && (event.code === 'BracketRight' || event.code === 'BracketLeft')) {
+      commit((current) => reorderItems(current, selection, event.code === 'BracketRight' ? 'front' : 'back'));
+    } else if (command && (key === '=' || key === '+')) zoomBy(1.25);
     else if (command && key === '-') zoomBy(0.8);
     else if (command && key === '0') fit();
     else if ((key === 'delete' || key === 'backspace') && selection.size > 0) removeSelection();
@@ -821,6 +955,17 @@ export function DesignBoard({
                     />
                     <span>{t('Add new pages automatically')}</span>
                   </label>
+                  <button
+                    type="button"
+                    className={styles.menuItem}
+                    disabled={filing}
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      void createPage();
+                    }}
+                  >
+                    {t('New blank page')}
+                  </button>
                   {missingPages.length === 0 ? <p className={styles.menuEmpty}>{t('All pages are already on the board')}</p> : null}
                   {missingPages.map((page) => (
                     <button
@@ -1132,6 +1277,16 @@ export function DesignBoard({
           })}
         </div>
 
+        {gesture?.kind === 'move' ? gesture.guides.map(({ axis, at }) => (
+          <div
+            key={axis}
+            className={styles.guide}
+            data-testid="board-snap-guide"
+            style={axis === 'x'
+              ? { left: at * view.zoom + view.x, top: 0, bottom: 0, width: 1 }
+              : { top: at * view.zoom + view.y, left: 0, right: 0, height: 1 }}
+          />
+        )) : null}
         {commentCard ? (() => {
           const screen = byId.get(commentCard.screenId);
           if (!screen) return null;
@@ -1221,6 +1376,22 @@ export function DesignBoard({
               <Button variant="ghost" size="xs" onClick={ungroupSelection}>{t('Ungroup')}</Button>
             ) : selectedItems.length > 1 ? (
               <Button variant="ghost" size="xs" onClick={groupSelection}>{t('Group')}</Button>
+            ) : null}
+            {selectedItems.length > 0 ? (
+              <>
+                <Button variant="ghost" size="xs" disabled={filing} onClick={() => void duplicateSelection()}>{t('Duplicate')}</Button>
+                <ToolButton label={t('Bring to front')} onClick={() => commit((current) => reorderItems(current, selection, 'front'))}><LayerIcon front /></ToolButton>
+                <ToolButton label={t('Send to back')} onClick={() => commit((current) => reorderItems(current, selection, 'back'))}><LayerIcon /></ToolButton>
+              </>
+            ) : null}
+            {selectedItems.length > 1 ? ALIGNMENTS.map(({ to, label, path }) => (
+              <ToolButton key={to} label={t(label)} onClick={() => align(to)}><LineIcon path={path} /></ToolButton>
+            )) : null}
+            {selectedItems.length > 2 ? (
+              <>
+                <ToolButton label={t('Distribute horizontally')} onClick={() => commit((current) => distributeItems(current, selection, 'x'))}><LineIcon path="M4 4v16M20 4v16M10 8h4v8h-4z" /></ToolButton>
+                <ToolButton label={t('Distribute vertically')} onClick={() => commit((current) => distributeItems(current, selection, 'y'))}><LineIcon path="M4 4h16M4 20h16M8 10h8v4H8z" /></ToolButton>
+              </>
             ) : null}
             <Button variant="ghost" size="xs" onClick={removeSelection}>{t('Remove from board')}</Button>
           </div>

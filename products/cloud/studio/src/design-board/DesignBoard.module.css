@@ -572,6 +572,13 @@
   margin-top: 6px;
 }
 
+.guide {
+  position: absolute;
+  z-index: 3;
+  background: var(--motion-danger);
+  pointer-events: none;
+}
+
 .marquee {
   position: absolute;
   border: 1px solid var(--motion-link);
