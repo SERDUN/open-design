@@ -117,3 +117,23 @@ describe('several elements', () => {
     expect(text(removeManualEditElements(page, ['path-0-0', 'path-0-2']).source)).toBe('One');
   });
 });
+
+describe('component pages', () => {
+  const component = '<!doctype html><html><body><x-dc><helmet><style>p{}</style></helmet><sc-if value="{{ on }}"><p style="color: {{ink}}; margin: 0">Hi</p></sc-if></x-dc></body></html>';
+
+  it('lists elements, not the template around them', () => {
+    const layers = readPageLayers(buildSrcdoc(component, { editBridge: true, selectionBridge: true }));
+    expect(layers.map((layer) => [layer.label, layer.depth])).toEqual([['Hi', 0]]);
+  });
+
+  it('restyles an element without losing its holes', () => {
+    const result = applyManualEditPatch(component, { id: 'path-0-1-0', kind: 'set-style', styles: { margin: '4px', fontSize: '20px' } });
+    expect(result.source).toContain('style="color: {{ink}}; margin: 4px; font-size: 20px"');
+  });
+
+  it('keeps a picture written into the style', () => {
+    const picture = component.replace('margin: 0', 'background: url(data:image/png;base64,AA==)');
+    const result = applyManualEditPatch(picture, { id: 'path-0-1-0', kind: 'set-style', styles: { color: '' } });
+    expect(result.source).toContain('style="background: url(data:image/png;base64,AA==)"');
+  });
+});

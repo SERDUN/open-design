@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -110,3 +110,19 @@ test('a preview for the board can answer it, an ordinary one is left alone', asy
   } finally { await close(); }
 });
 
+
+test('a Claude Design canvas is imported as a board', async () => {
+  const { dir, service, close } = await studio();
+  try {
+    const source = path.join(dir, 'canvas');
+    await mkdir(source);
+    await writeFile(path.join(source, 'canvas.json'), JSON.stringify({
+      v: 3, pages: [{ id: 'plan', name: 'Plan' }], order: ['Lobby.dc.html'],
+      boards: { 'Lobby.dc.html': { x: 10, y: 20, w: 390, h: 844, title: 'Lobby' } },
+      notes: {},
+    }));
+    await writeFile(path.join(source, 'Lobby.dc.html'), '<html><body><x-dc><h1>Lobby</h1></x-dc></body></html>');
+    const [imported] = await service.importPath(source);
+    assert.ok(imported!.files.some(file => file.path.endsWith('.board.json')));
+  } finally { await close(); }
+});
