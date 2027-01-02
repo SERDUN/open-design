@@ -198,6 +198,7 @@ export const designRoutes = {
   board: (id: string) => `${DESIGN_API}/projects/${encodeURIComponent(id)}/board`, // GET ?path= · PUT {path, board, expectedRevision}
   boardStart: (id: string) => `${DESIGN_API}/projects/${encodeURIComponent(id)}/board/start`, // GET ?canvas= what a new board starts with
   boardImage: (id: string) => `${DESIGN_API}/projects/${encodeURIComponent(id)}/board/image`, // POST picture bytes ?name=&revision=&requestId=
+  links: (id: string) => `${DESIGN_API}/projects/${encodeURIComponent(id)}/links`, // GET links between pages that lead nowhere
   versions: (id: string) => `${DESIGN_API}/projects/${id}/versions`, // GET
   restore: (id: string, versionId: string) => `${DESIGN_API}/projects/${id}/versions/${versionId}/restore`, // POST {requestId, expectedRevision}
   comments: (id: string) => `${DESIGN_API}/projects/${id}/comments`, // GET · POST {requestId, text, anchor, expectedRevision}

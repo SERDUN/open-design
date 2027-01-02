@@ -147,6 +147,18 @@ test('an agent changes part of a file, all edits or none', async () => {
   } finally { await close(); }
 });
 
+test('a check names links between pages that lead nowhere', async () => {
+  const { service, project, close } = await studio();
+  try {
+    await service.write(project.id, {
+      requestId: 'req-links', expectedRevision: project.revision, files: [{ path: 'index.html', content: '<h1>One</h1><a href="gone.html">x</a>' }],
+    });
+    const checked = await service.check(project.id);
+    assert.equal(checked.passed, true);
+    assert.ok(checked.warnings?.some(warning => /index\.html links to "gone\.html": no such page/.test(warning)));
+  } finally { await close(); }
+});
+
 test('a Claude Design canvas is imported as a board', async () => {
   const { dir, service, close } = await studio();
   try {
