@@ -101,3 +101,12 @@ export function downloadFile(name: string, content: Blob): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export async function downloadProjectArchive(projectId: string): Promise<boolean> {
+  try {
+    await designClient.downloadExport(projectId, { format: 'open-design' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
