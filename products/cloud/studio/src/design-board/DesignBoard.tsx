@@ -63,6 +63,7 @@ import { BoardPlayer } from './BoardPlayer';
 import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
 import { BoardScreenView } from './BoardScreenView';
 import { ShapeDrawing, noteColor, noteTextStyle, shapeColors, shapeTextStyle } from './BoardShapeView';
+import { ARRANGE_ICONS, LineIcon } from './LineIcon';
 import { boardSelection, cardPicture, exportBoardImage, pictureBase64, exportBoardPdf, readingOrder, screenTitle, textBoxHeight } from './board-export';
 import {
   FRAME_INSETS,
@@ -374,19 +375,14 @@ function CommentEditor({ card, style, onSave, onSend, onRemove }: {
 }
 
 const ALIGNMENTS: readonly { to: Alignment; label: string; path: string }[] = [
-  { to: 'left', label: 'Align left', path: 'M4 4v16M8 7h12v4H8zM8 14h7v4H8z' },
-  { to: 'center', label: 'Align centers', path: 'M12 3v3M12 11v2M12 18v3M6 6h12v5H6zM8 13h8v5H8z' },
-  { to: 'right', label: 'Align right', path: 'M20 4v16M4 7h12v4H4zM9 14h7v4H9z' },
-  { to: 'top', label: 'Align top', path: 'M4 4h16M7 8h4v12H7zM14 8h4v7h-4z' },
-  { to: 'middle', label: 'Align middles', path: 'M3 12h3M11 12h2M18 12h3M6 6h5v12H6zM13 8h5v8h-5z' },
-  { to: 'bottom', label: 'Align bottom', path: 'M4 20h16M7 4h4v12H7zM14 9h4v7h-4z' },
+  { to: 'left', label: 'Align left', path: ARRANGE_ICONS.left },
+  { to: 'center', label: 'Align centers', path: ARRANGE_ICONS.center },
+  { to: 'right', label: 'Align right', path: ARRANGE_ICONS.right },
+  { to: 'top', label: 'Align top', path: ARRANGE_ICONS.top },
+  { to: 'middle', label: 'Align middles', path: ARRANGE_ICONS.middle },
+  { to: 'bottom', label: 'Align bottom', path: ARRANGE_ICONS.bottom },
 ];
 
-const LineIcon = ({ path }: { path: string }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d={path} />
-  </svg>
-);
 const SHAPE_TOOLS: readonly { shape: DesignBoardShapeKind | 'arrow'; label: string; path: string }[] = [
   { shape: 'rectangle', label: 'Rectangle', path: 'M4 5h16v14H4z' },
   { shape: 'ellipse', label: 'Ellipse', path: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16' },
@@ -1963,8 +1959,8 @@ export function DesignBoard({
             )) : null}
             {selectedItems.length > 2 ? (
               <>
-                <ToolButton label={t('Distribute horizontally')} onClick={() => commit((current) => distributeItems(current, selection, 'x'))}><LineIcon path="M4 4v16M20 4v16M10 8h4v8h-4z" /></ToolButton>
-                <ToolButton label={t('Distribute vertically')} onClick={() => commit((current) => distributeItems(current, selection, 'y'))}><LineIcon path="M4 4h16M4 20h16M8 10h8v4H8z" /></ToolButton>
+                <ToolButton label={t('Distribute horizontally')} onClick={() => commit((current) => distributeItems(current, selection, 'x'))}><LineIcon path={ARRANGE_ICONS.spreadAcross} /></ToolButton>
+                <ToolButton label={t('Distribute vertically')} onClick={() => commit((current) => distributeItems(current, selection, 'y'))}><LineIcon path={ARRANGE_ICONS.spreadDown} /></ToolButton>
               </>
             ) : null}
             {selectedItems.length > 0 && boardPages.length > 1 ? (

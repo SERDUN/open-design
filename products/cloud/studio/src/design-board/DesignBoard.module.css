@@ -274,6 +274,13 @@
   color: var(--motion-dim);
 }
 
+.arrange {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 0 10px 8px;
+}
+
 .elementActions {
   display: flex;
   flex: none;
