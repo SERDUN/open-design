@@ -1,6 +1,7 @@
 /* Owned by DesignBoard. `--board-unit` is one screen pixel in world units, so
    outlines and handles keep their size at any zoom. */
 .board {
+  outline: none;
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -110,6 +111,11 @@
   text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.menuItem > svg {
+  margin-inline-end: 6px;
+  vertical-align: -3px;
 }
 
 .menuItem:hover {
@@ -225,6 +231,10 @@
   min-height: 0;
 }
 
+.properties[hidden] {
+  display: none;
+}
+
 .properties > aside {
   flex: 1;
   min-width: 0;
@@ -272,6 +282,10 @@
 }
 
 .surface[data-tool='note'],
+.surface[data-tool='rectangle'],
+.surface[data-tool='ellipse'],
+.surface[data-tool='line'],
+.surface[data-tool='text'],
 .surface[data-tool='connect'] {
   cursor: crosshair;
 }
@@ -286,6 +300,7 @@
 
 .screen,
 .note,
+.shape,
 .group {
   position: absolute;
 }
@@ -373,7 +388,8 @@
 }
 
 .screen::after,
-.note::after {
+.note::after,
+.shape::after {
   position: absolute;
   inset: calc(var(--board-unit) * -3);
   border-radius: inherit;
@@ -382,12 +398,14 @@
 }
 
 .screen:hover::after,
-.note:hover::after {
+.note:hover::after,
+.shape:hover::after {
   outline: calc(var(--board-unit) * 1) solid var(--motion-link);
 }
 
 .screen[data-selected]::after,
-.note[data-selected]::after {
+.note[data-selected]::after,
+.shape[data-selected]::after {
   outline: calc(var(--board-unit) * 2) solid var(--motion-link);
 }
 
@@ -454,6 +472,135 @@
   color: inherit;
   resize: none;
   user-select: text;
+}
+
+/* An arrow may start anywhere on a shape. */
+.surface[data-tool='connect'] .shape {
+  pointer-events: auto;
+}
+
+/* A shape is grabbed by what is drawn, so an outline around a page leaves the
+   page inside it within reach. Once selected, all of its box answers. */
+.shape {
+  --shape-ink: var(--motion-strong);
+  --shape-fill: transparent;
+  pointer-events: none;
+}
+
+.shape[data-selected],
+.shape[data-shape='text'] {
+  pointer-events: auto;
+}
+
+.shape > * {
+  pointer-events: auto;
+}
+
+.shapeDrawing {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.shape[data-color='gray'],
+.shapeDrawing[data-color='gray'] { --shape-ink: #848484; --shape-fill: #d9d9d9; }
+.shape[data-color='yellow'],
+.shapeDrawing[data-color='yellow'] { --shape-ink: #b58900; --shape-fill: #fff3b0; }
+.shape[data-color='green'],
+.shapeDrawing[data-color='green'] { --shape-ink: #3c9a2e; --shape-fill: #d9f7c8; }
+.shape[data-color='blue'],
+.shapeDrawing[data-color='blue'] { --shape-ink: #1a74ff; --shape-fill: #d6e8ff; }
+.shape[data-color='pink'],
+.shapeDrawing[data-color='pink'] { --shape-ink: #d6336c; --shape-fill: #ffdce8; }
+
+.shapeInk {
+  fill: var(--shape-fill);
+  pointer-events: visiblePainted;
+}
+
+.shapeDrawing[data-color='none'] .shapeInk,
+.shapeDrawing[data-shape='line'] .shapeInk {
+  fill: none;
+  stroke: var(--shape-ink);
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.shapeHit {
+  fill: none;
+  pointer-events: stroke;
+  stroke: transparent;
+  stroke-width: calc(var(--board-unit) * 14);
+}
+
+.shapeText,
+.shapeInput {
+  box-sizing: border-box;
+  width: 100%;
+  color: var(--board-ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
+.shapeText {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  padding: 0 12px;
+  transform: translateY(-50%);
+}
+
+.shapeInput {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  min-height: 1.4em;
+  padding: 0 12px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  field-sizing: content;
+  resize: none;
+  user-select: text;
+}
+
+.shape[data-color='none'] .shapeText,
+.shape[data-color='none'] .shapeInput,
+.shape[data-shape='text'] .shapeText,
+.shape[data-shape='text'] .shapeInput {
+  color: var(--shape-ink);
+}
+
+.shape[data-shape='text'] .shapeText,
+.shape[data-shape='text'] .shapeInput {
+  top: 0;
+  padding: 0;
+  text-align: start;
+  transform: none;
+}
+
+.drawLayer {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.drawnPreview {
+  --shape-ink: var(--board-ink);
+  position: absolute;
+  outline: calc(var(--board-unit) * 1) solid var(--motion-link);
+}
+
+.chosenHint {
+  margin: 0;
+  padding: 16px;
+  color: var(--motion-muted);
+  font-size: 13px;
 }
 
 .resizeX,

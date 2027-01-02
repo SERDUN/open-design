@@ -1,4 +1,4 @@
-import type { DesignBoardDocument, DesignBoardScreen } from '../../../shared/design-board';
+import type { DesignBoardDocument, DesignBoardScreen, DesignBoardShape } from '../../../shared/design-board';
 import { requestPreviewSnapshot } from './host/capture';
 import {
   FRAME_INSETS,
@@ -20,6 +20,13 @@ export const SNAPSHOT_TIMEOUT_MS = 20_000;
 const WORDS_TIMEOUT_MS = 5_000;
 const PARALLEL_CAPTURES = 3;
 const MAX_EXPORT_SIDE = 8_000;
+/** The same colours as in the stylesheet, for a picture that has none. */
+const SHAPE_INK = {
+  none: '#202020', gray: '#848484', yellow: '#b58900', green: '#3c9a2e', blue: '#1a74ff', pink: '#d6336c',
+} as const;
+const INK = '#202020';
+const FONT = 'system-ui, sans-serif';
+const TEXT_LEADING = 1.3;
 const NOTE_FILL = { yellow: '#fff3b0', green: '#d9f7c8', blue: '#d6e8ff', pink: '#ffdce8' } as const;
 
 export const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
@@ -180,6 +187,48 @@ function wrapText(context: CanvasRenderingContext2D, text: string, width: number
   });
 }
 
+/** Height that text needs at this width. */
+export function textBoxHeight(text: string, width: number, size: number, bold = false): number {
+  const context = document.createElement('canvas').getContext('2d');
+  if (context) context.font = `${bold ? 700 : 500} ${size}px ${FONT}`;
+  const lines = context ? wrapText(context, text, width).length : text.split('\n').length;
+  return Math.ceil(lines * size * TEXT_LEADING);
+}
+
+function drawShape(context: CanvasRenderingContext2D, item: DesignBoardShape): void {
+  const { x, y, w, h, shape, color, rising, textSize } = item;
+  const ink = SHAPE_INK[color];
+  context.beginPath();
+  if (shape === 'line') {
+    context.moveTo(x, rising ? y + h : y);
+    context.lineTo(x + w, rising ? y : y + h);
+  } else if (shape === 'ellipse') context.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+  else if (shape === 'rectangle') context.roundRect(x, y, w, h, 4);
+  if (shape === 'line' || (shape !== 'text' && color === 'none')) {
+    context.strokeStyle = ink;
+    context.lineWidth = 3;
+    context.stroke();
+  } else if (shape !== 'text') {
+    context.fillStyle = color === 'gray' ? '#d9d9d9' : NOTE_FILL[color as keyof typeof NOTE_FILL];
+    context.fill();
+  }
+  if (!item.text) return;
+  const isText = shape === 'text';
+  const inner = isText ? 0 : 12;
+  context.save();
+  context.fillStyle = isText ? ink : INK;
+  context.font = `500 ${textSize}px ${FONT}`;
+  context.textBaseline = 'middle';
+  if (!isText) context.textAlign = 'center';
+  const lines = wrapText(context, item.text, w - inner * 2);
+  const leading = textSize * TEXT_LEADING;
+  const top = isText ? y : y + h / 2 - (lines.length * leading) / 2;
+  lines.forEach((line, index) => {
+    context.fillText(line, isText ? x : x + w / 2, top + (index + 0.5) * leading);
+  });
+  context.restore();
+}
+
 function roundedPath(context: CanvasRenderingContext2D, rect: Rect, radius: number): void {
   context.beginPath();
   context.roundRect(rect.x, rect.y, rect.w, rect.h, radius);
@@ -233,6 +282,10 @@ export async function exportBoardImage(
   }
 
   for (const item of board.items) {
+    if (item.type === 'shape') {
+      drawShape(context, item);
+      continue;
+    }
     if (item.type === 'note') {
       roundedPath(context, item, 8);
       context.fillStyle = NOTE_FILL[item.color];

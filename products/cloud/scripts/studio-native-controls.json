@@ -15,7 +15,7 @@
   "components/editor/propertyPanelFont.tsx": {"button":1},
   "components/nle/PreviewPane.tsx": {"button":1},
   "design-board/BoardPageEditor.tsx": {"button":1},
-  "design-board/DesignBoard.tsx": {"button":8},
+  "design-board/DesignBoard.tsx": {"button":9},
   "design-board/edit/ManualEditPanel.tsx": {"button":17},
   "motion/BrandKitInspector.tsx": {"button":1},
   "motion/GenerationParameters.tsx": {"button":1},

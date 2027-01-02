@@ -135,6 +135,10 @@ export interface ManualEditTargetMessage {
 export interface ManualEditSelectMessage {
   type: 'od-edit-select';
   target: ManualEditTarget;
+  /** Shift was held: add to the selection, or take away from it. */
+  extend?: boolean;
+  /** The element belongs to a group; these are all of its elements. */
+  group?: string[];
 }
 
 export interface ManualEditHoverMessage {
@@ -189,7 +193,50 @@ export interface ManualEditDragCommitMessage {
   display?: string;
 }
 
+/** A shortcut pressed inside the page, for the editor around it. */
+export interface ManualEditKeyMessage {
+  type: 'od-edit-key';
+  key: string;
+  code: string;
+  command: boolean;
+  shift: boolean;
+}
+
+/** Inline styles of one element; an empty value removes the property. */
+export interface ManualEditStyleChange {
+  id: string;
+  styles: Record<string, string>;
+}
+
+/** Several elements were dragged or flipped as one, and the page already shows it. */
+export interface ManualEditManyStylesMessage {
+  type: 'od-edit-many-styles';
+  changes: ManualEditStyleChange[];
+}
+
+/** A handle was dragged: the element's new size, pending like any other style. */
+export interface ManualEditResizeCommitMessage {
+  type: 'od-edit-resize-commit';
+  id: string;
+  styles: Partial<ManualEditStyles>;
+}
+
+/** Where an element drawn over a rectangle belongs, in its container's terms. */
+export interface ManualEditDropPointMessage {
+  type: 'od-edit-drop-point:result';
+  id: string;
+  parentId: string | null;
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+}
+
 export type ManualEditBridgeMessage =
+  | ManualEditResizeCommitMessage
+  | ManualEditManyStylesMessage
+  | ManualEditKeyMessage
+  | ManualEditDropPointMessage
   | ManualEditTargetMessage
   | ManualEditSelectMessage
   | ManualEditHoverMessage
