@@ -183,3 +183,106 @@ export function chooseLiveScreens(input: {
     .slice(0, max)
     .map((screen) => screen.id));
 }
+
+export type Alignment = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+export type Axis = 'x' | 'y';
+
+function shiftItems(board: DesignBoardDocument, shifts: ReadonlyMap<string, Point>): DesignBoardDocument {
+  return {
+    ...board,
+    items: board.items.map((item) => {
+      const shift = shifts.get(item.id);
+      return shift ? { ...item, x: Math.round(item.x + shift.x), y: Math.round(item.y + shift.y) } : item;
+    }),
+  };
+}
+
+/** Line items up by what is drawn, so a framed phone and a bare page share an edge. */
+export function alignItems(board: DesignBoardDocument, ids: ReadonlySet<string>, to: Alignment): DesignBoardDocument {
+  const chosen = board.items.filter((item) => ids.has(item.id));
+  const bounds = unionRect(chosen.map(outerRect));
+  if (!bounds || chosen.length < 2) return board;
+  return shiftItems(board, new Map(chosen.map((item) => {
+    const rect = outerRect(item);
+    const target = {
+      left: { x: bounds.x - rect.x, y: 0 },
+      center: { x: bounds.x + bounds.w / 2 - (rect.x + rect.w / 2), y: 0 },
+      right: { x: bounds.x + bounds.w - (rect.x + rect.w), y: 0 },
+      top: { x: 0, y: bounds.y - rect.y },
+      middle: { x: 0, y: bounds.y + bounds.h / 2 - (rect.y + rect.h / 2) },
+      bottom: { x: 0, y: bounds.y + bounds.h - (rect.y + rect.h) },
+    }[to];
+    return [item.id, target];
+  })));
+}
+
+/** Make the gaps between items equal; the outermost two stay where they are. */
+export function distributeItems(board: DesignBoardDocument, ids: ReadonlySet<string>, axis: Axis): DesignBoardDocument {
+  const size = axis === 'x' ? 'w' : 'h';
+  const chosen = board.items
+    .filter((item) => ids.has(item.id))
+    .map((item) => ({ id: item.id, rect: outerRect(item) }))
+    .sort((a, b) => a.rect[axis] - b.rect[axis]);
+  const bounds = unionRect(chosen.map((entry) => entry.rect));
+  if (!bounds || chosen.length < 3) return board;
+  const taken = chosen.reduce((sum, entry) => sum + entry.rect[size], 0);
+  const gap = (bounds[size] - taken) / (chosen.length - 1);
+  let cursor = bounds[axis];
+  const shifts = new Map<string, Point>();
+  for (const { id, rect } of chosen) {
+    const shift = cursor - rect[axis];
+    shifts.set(id, axis === 'x' ? { x: shift, y: 0 } : { x: 0, y: shift });
+    cursor += rect[size] + gap;
+  }
+  return shiftItems(board, shifts);
+}
+
+export function reorderItems(board: DesignBoardDocument, ids: ReadonlySet<string>, to: 'front' | 'back'): DesignBoardDocument {
+  const chosen = board.items.filter((item) => ids.has(item.id));
+  const rest = board.items.filter((item) => !ids.has(item.id));
+  return { ...board, items: to === 'front' ? [...rest, ...chosen] : [...chosen, ...rest] };
+}
+
+export interface Snap {
+  dx: number;
+  dy: number;
+  /** World positions of the lines the move settled on. */
+  guides: { axis: Axis; at: number }[];
+}
+
+/**
+ * Settle a move onto the edges and centres of the items that stay, when one is
+ * within `reach` (world units). Each axis settles on its own.
+ */
+export function snapMove(
+  board: DesignBoardDocument,
+  ids: ReadonlySet<string>,
+  dx: number,
+  dy: number,
+  reach: number,
+): Snap {
+  const moving = unionRect(board.items.filter((item) => ids.has(item.id)).map(outerRect));
+  const still = board.items.filter((item) => !ids.has(item.id)).map(outerRect);
+  if (!moving || still.length === 0) return { dx, dy, guides: [] };
+  const settle = (axis: Axis, by: number): { by: number; at: number | null } => {
+    const size = axis === 'x' ? 'w' : 'h';
+    const lines = (rect: Rect) => [rect[axis], rect[axis] + rect[size] / 2, rect[axis] + rect[size]];
+    let best: { gap: number; at: number } | null = null;
+    for (const own of lines(moving)) {
+      for (const at of still.flatMap(lines)) {
+        const gap = at - (own + by);
+        if (Math.abs(gap) <= reach && (!best || Math.abs(gap) < Math.abs(best.gap))) best = { gap, at };
+      }
+    }
+    return best ? { by: by + best.gap, at: best.at } : { by, at: null };
+  };
+  const [x, y] = [settle('x', dx), settle('y', dy)];
+  return {
+    dx: x.by,
+    dy: y.by,
+    guides: [
+      ...(x.at === null ? [] : [{ axis: 'x' as const, at: x.at }]),
+      ...(y.at === null ? [] : [{ axis: 'y' as const, at: y.at }]),
+    ],
+  };
+}

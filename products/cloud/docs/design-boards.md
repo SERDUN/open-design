@@ -34,3 +34,7 @@ and refuses them.
   meanwhile, the stored version wins and the page is reloaded with a notice.
 - **Comments** are the project's own, so the ones made on the board and in the
   preview are the same list.
+- **Arranging.** A moved item settles on the edges and centres of its neighbours;
+  Ctrl or Cmd places it freely. Duplicating a page copies its file. Shortcuts:
+  Ctrl/Cmd+D duplicate, Ctrl/Cmd+G group, `[` and `]` send to back and bring to
+  front, arrows move by 10, with Shift by 50.
