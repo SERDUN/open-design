@@ -8,7 +8,9 @@ export interface PageLayer {
   parentId: string | null;
 }
 
-const NOT_A_LAYER = /^(script|style|link|meta|template|noscript|br|wbr|source|track|defs)$/i;
+const NOT_A_LAYER = /^(script|style|link|meta|template|noscript|br|wbr|source|track|defs|helmet)$/i;
+/** Template tags that leave no element of their own on the page. */
+const SEE_THROUGH = /^(x-dc|sc-if|sc-for)$/i;
 
 function layerLabel(el: Element): string {
   const named = el.getAttribute('data-od-label') || el.getAttribute('aria-label') || el.getAttribute('alt');
@@ -27,6 +29,10 @@ export function readPageLayers(annotatedHtml: string): PageLayer[] {
   const walk = (parent: Element, depth: number, parentId: string | null) => {
     for (const el of Array.from(parent.children)) {
       if (NOT_A_LAYER.test(el.tagName) || el.matches(MANUAL_EDIT_HOST_NODE_SELECTOR)) continue;
+      if (SEE_THROUGH.test(el.tagName)) {
+        walk(el, depth, parentId);
+        continue;
+      }
       const id = el.getAttribute('data-od-id') ?? el.getAttribute(MANUAL_EDIT_SOURCE_PATH_ATTR);
       if (id) layers.push({ id, label: layerLabel(el), depth, parentId });
       // The insides of a drawing are strokes, not layers.

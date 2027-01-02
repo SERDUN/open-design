@@ -14,6 +14,7 @@ import { constants } from 'node:fs';
 import { promisify } from 'node:util';
 import type { Browser, Page } from 'puppeteer-core';
 import { atomicJson, jsonFile } from './phase1-versions.ts';
+import { importClaudeCanvas } from './shared/design-boards/claude-canvas.ts';
 import { designBoardRequest, type BoardProjects } from './shared/design-boards/http.ts';
 import { DesignBoardParseError, isDesignBoardFileName, parseDesignBoardText } from './shared/design-board.ts';
 import { boardPageHtml } from './shared/design-board-page.ts';
@@ -4217,9 +4218,16 @@ export class DesignProjects {
     }
     if (!cleaned.size) throw new DesignError('INVALID_ARGUMENT', 'No supported design files found in archive');
 
+    // A Claude Design canvas becomes the project's board, and its component pages get what they need to run.
+    const canvas = this.local ? importClaudeCanvas([...cleaned].map(([file, body]) => ({ path: file, body }))) : null;
+    if (canvas) {
+      cleaned.clear();
+      for (const file of canvas.files) cleaned.set(file.path, file.body);
+    }
+
     const htmlFiles = [...cleaned.keys()].filter(k => /\.html?$/i.test(k)).sort();
     const manifestEntry = odManifest.entryFile && cleaned.has(odManifest.entryFile) ? odManifest.entryFile : null;
-    const entry = manifestEntry ?? (cleaned.has('index.html') ? 'index.html' : null)
+    const entry = manifestEntry ?? canvas?.entryPage ?? (cleaned.has('index.html') ? 'index.html' : null)
       ?? htmlFiles.find(f => !f.includes('/')) ?? htmlFiles[0] ?? [...cleaned.keys()][0];
 
     const title = validateTitle((odProject.name || odManifest.title || titleHint || 'Imported design').slice(0, 120));

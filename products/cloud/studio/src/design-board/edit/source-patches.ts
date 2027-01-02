@@ -654,7 +654,25 @@ function findSoleMeaningfulTextNode(el: Element): Text | null {
   return ambiguous ? null : found;
 }
 
+/**
+ * Component pages keep `{{ holes }}` in style attributes. The browser's style
+ * object cannot read those declarations and drops them on the first write, so
+ * such an attribute is edited as text.
+ */
+function setTemplateStyles(el: HTMLElement, styles: Readonly<Record<string, string | undefined>>): void {
+  const declarations = (el.getAttribute('style') ?? '').split(/;(?![^(]*\))/).map((part) => part.trim()).filter(Boolean);
+  const kept = declarations.filter((part) => !Object.keys(styles).map(camelToKebab).includes(part.split(':')[0]!.trim()));
+  const added = Object.entries(styles).flatMap(([name, value]) => (
+    typeof value === 'string' && value.trim() ? [`${camelToKebab(name)}: ${value.trim()}`] : []
+  ));
+  el.setAttribute('style', [...kept, ...added].join('; '));
+}
+
 function setInlineStyles(el: HTMLElement, styles: Readonly<Record<string, string | undefined>>): void {
+  if (el.getAttribute('style')?.includes('{{')) {
+    setTemplateStyles(el, styles);
+    return;
+  }
   for (const [name, value] of Object.entries(styles)) {
     const cssName = camelToKebab(name);
     if (typeof value !== 'string' || value.trim() === '') el.style.removeProperty(cssName);

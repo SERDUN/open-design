@@ -48,3 +48,8 @@ and refuses them.
 - **Board pages** are separate canvases in one board. New files join the page of
   their variant source or folder neighbours, else the first page. A screen is on one
   page at a time. Export covers the open page.
+- **Import.** A ZIP or folder of a Claude Design canvas becomes a project with a
+  board. Artboards stay `.dc.html` component pages and run on `support.js`, a small
+  runtime written next to them when the source has none
+  (`shared/design-boards/dc-page-runtime.ts`). It does not cover `x-import`. Pictures
+  and link cards placed directly on the canvas are left out.
