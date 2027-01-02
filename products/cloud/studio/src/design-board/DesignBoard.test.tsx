@@ -62,6 +62,19 @@ describe('DesignBoard', () => {
     vi.unstubAllGlobals();
   });
 
+  it('adds a document from the menu and opens it in its own tab', async () => {
+    stubBoard(addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']));
+    const onOpenFile = vi.fn();
+    renderBoard({ files: [...pages, file('docs/spec.md', 'text'), file('notes.txt', 'text')], onOpenFile });
+    fireEvent.click(await screen.findByLabelText('Add to the board'));
+    expect(screen.queryByText('notes.txt')).toBeNull();
+    fireEvent.click(screen.getByText('docs/spec.md'));
+    await waitFor(() => expect(vi.mocked(saveDesignBoard).mock.calls.at(-1)?.[2].items.at(-1)).toMatchObject({ type: 'file', file: 'docs/spec.md' }));
+    expect((await screen.findByTitle('docs/spec.md')).getAttribute('sandbox')).toBe('');
+    fireEvent.click(screen.getByText('Open'));
+    expect(onOpenFile).toHaveBeenCalledWith('docs/spec.md');
+  });
+
   it('sends one task per selected page, attached to that page', async () => {
     stubBoard(addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']));
     const onSendTask = vi.fn().mockResolvedValue('sent');

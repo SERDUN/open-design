@@ -60,3 +60,5 @@ and refuses them.
   Links to other pages lead to their screens, arrows step in reading order.
 - **Tweaks.** Controls a component page declares in `data-props` show in its editor
   while nothing is selected. A component is picked as a whole and changed in its file.
+- **Documents** (`.md`, `.svg`) are added from the plus menu, never by themselves.
+  Studio has no sketch editor, so a `.sketch.json` from an import shows only its name.

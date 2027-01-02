@@ -19,9 +19,13 @@ import {
   DESIGN_BOARD_SHAPES,
   DESIGN_BOARD_SHAPE_COLORS,
   DESIGN_BOARD_TEXT_SIZE,
+  addDesignBoardFileCard,
   addDesignBoardPage,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
+  designBoardFileCardId,
+  designBoardFileKind,
+  designBoardItemFile,
   designBoardPageView,
   designBoardScreenId,
   designBoardVariantFiles,
@@ -31,6 +35,7 @@ import {
   removeDesignBoardItems,
   removeDesignBoardPage,
   type DesignBoardDocument,
+  type DesignBoardFileCard,
   type DesignBoardFrame,
   type DesignBoardItem,
   type DesignBoardScreen,
@@ -45,6 +50,7 @@ import type { ProjectFile } from './host/files';
 import { randomUUID } from './host/uuid';
 import { useVisibilityPolling } from '../hooks/useVisibilityPolling';
 import { Icon, type IconName } from './host/Icon';
+import { BoardFileView } from './BoardFileView';
 import { BoardPages } from './BoardPages';
 import { BoardPlayer } from './BoardPlayer';
 import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
@@ -543,6 +549,7 @@ export function DesignBoard({
   }, [ready]);
 
   // --- live pages ---------------------------------------------------------
+  const fileByName = useMemo(() => new Map(files.map((entry) => [entry.name, entry])), [files]);
   const pageByName = useMemo(() => new Map(pages.map((page) => [page.name, page])), [pages]);
   // A shared stylesheet changes how pages look without touching them.
   const assetVersion = useMemo(() => files.reduce(
@@ -769,7 +776,9 @@ export function DesignBoard({
     }
     const item = byId.get(targetId(target, 'data-board-item') ?? '');
     if (!item) return;
-    if (item.type !== 'screen') {
+    if (item.type === 'file') {
+      if (fileByName.has(item.file)) onOpenFile(item.file);
+    } else if (item.type !== 'screen') {
       if (!readOnly && !(item.type === 'shape' && !hasDesignBoardLabel(item.shape))) setEditing({ kind: item.type, id: item.id });
     } else if (targetId(target, 'data-board-title')) {
       if (!readOnly) setEditing({ kind: 'title', id: item.id });
@@ -894,13 +903,14 @@ export function DesignBoard({
   }
   /**
    * Copies of items by the id of the original, with new files behind the
-   * screens. Nothing is on the board yet; the caller places them in one step.
+   * screens and cards. Nothing is on the board yet; the caller places them in one step.
    */
   async function copyItems(items: readonly DesignBoardItem[]) {
     const names = new Map<string, string>();
     for (const item of items) {
-      if (item.type !== 'screen') continue;
-      const [, base, extension] = /^(.*?)((?:\.dc)?\.html?)$/i.exec(item.file) ?? ['', item.file, '.html'];
+      const file = designBoardItemFile(item);
+      if (!file) continue;
+      const [, base, extension] = /^(.*?)(\.dc\.html?|\.sketch\.json|\.[^./]+)$/i.exec(file) ?? ['', file, '.html'];
       names.set(item.id, freeName((index) => `${base}-copy${index === 1 ? '' : `-${index}`}${extension}`, [...names.values()]));
     }
     holdBack([...names.values()], true);
@@ -908,16 +918,18 @@ export function DesignBoard({
     const failed: string[] = [];
     for (const item of items) {
       const { groupId: _groupId, page: _page, ...copy } = item;
-      if (item.type !== 'screen') {
+      const file = designBoardItemFile(item);
+      if (!file) {
         copies.set(item.id, { ...copy, id: `${item.type}-${randomUUID()}` } as DesignBoardItem);
         continue;
       }
       const name = names.get(item.id)!;
-      const source = pageByName.has(item.file)
-        ? await fetchProjectFileText(projectId, item.file)
+      const source = fileByName.has(file)
+        ? await fetchProjectFileText(projectId, file)
         : null;
       const saved = source === null ? null : await writeProjectTextFile(projectId, name, source);
-      if (saved) copies.set(item.id, { ...copy, id: designBoardScreenId(saved.name), file: saved.name } as DesignBoardItem);
+      const idOf = item.type === 'screen' ? designBoardScreenId : designBoardFileCardId;
+      if (saved) copies.set(item.id, { ...copy, id: idOf(saved.name), file: saved.name } as DesignBoardItem);
       else failed.push(name);
     }
     if (failed.length > 0) holdBack(failed, false);
@@ -929,7 +941,7 @@ export function DesignBoard({
     commit((current) => {
       const items = [...current.items];
       for (const copy of copies.values()) {
-        const spot = copy.type === 'screen'
+        const spot = designBoardItemFile(copy)
           ? freeDesignBoardSpot(items.filter((item) => item.page === pageId), { ...copy, x: copy.x + copy.w + COPY_GAP })
           : { x: copy.x + 40, y: copy.y + 40 };
         items.push({ ...copy, ...spot, ...onPage });
@@ -1086,6 +1098,7 @@ export function DesignBoard({
   }
 
   const presentScreens = selectedScreens.filter((screen) => pageByName.has(screen.file));
+  const presentCards = selectedItems.filter((item): item is DesignBoardFileCard => item.type === 'file' && fileByName.has(item.file));
   async function sendTasks(tasks: BoardTask[]) {
     if (!onSendTask || sending || tasks.length === 0) return;
     setSending(true);
@@ -1126,7 +1139,9 @@ export function DesignBoard({
       const chosen = onlySelection ? boardSelection(stored, selection) : stored;
       const result = format === 'pdf'
         ? await exportBoardPdf(chosen, urlFor)
-        : await exportBoardImage(chosen, urlFor, t('Group'));
+        : await exportBoardImage(chosen, urlFor, t('Group'), (card) => (
+            surfaceRef.current?.querySelector(`[data-board-item="${CSS.escape(card.id)}"]`) ?? null
+          ));
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       const target = `${path.split('/').pop()!.replace(/\.board\.json$/i, '')}-${stamp}.${format}`;
       if (!result) {
@@ -1229,6 +1244,19 @@ export function DesignBoard({
 
   const scaleBack = 1 / view.zoom;
   const missingPages = pages.filter((page) => !whole?.items.some((item) => item.type === 'screen' && item.file === page.name));
+  const missingFiles = files.filter((entry) => {
+    const kind = designBoardFileKind(entry.name);
+    return (kind === 'document' || kind === 'sketch') && !whole?.items.some((item) => designBoardItemFile(item) === entry.name);
+  });
+  const addFileCard = (name: string) => {
+    if (!stored) return;
+    setAddMenuOpen(false);
+    commit((current) => addDesignBoardFileCard(current, name, onPage));
+    setSelection(new Set([designBoardFileCardId(name)]));
+    // It lands beside what is there, which may be out of view.
+    const next = session?.getState().board;
+    if (next) setViewport(fitViewport(boardRect(designBoardPageView(next, pageId)), size));
+  };
   const commonFrame = selectedScreens.every((screen) => screen.frame === selectedScreens[0]?.frame)
     ? selectedScreens[0]?.frame : undefined;
   const panning = tool === 'pan' || spaceHeld;
@@ -1282,7 +1310,7 @@ export function DesignBoard({
             <ToolButton icon="nodes" label={t('Connect')} active={tool === 'connect'} onClick={() => setTool('connect')} />
             <span className={styles.separator} />
             <div className={styles.menuAnchor}>
-              <ToolButton icon="plus" label={t('Add screen')} active={addMenuOpen} onClick={() => setAddMenuOpen(!addMenuOpen)} />
+              <ToolButton icon="plus" label={t('Add to the board')} active={addMenuOpen} onClick={() => setAddMenuOpen(!addMenuOpen)} />
               {addMenuOpen ? (
                 <div className={styles.menu} data-testid="board-add-menu">
                   <label className={styles.menuToggle}>
@@ -1316,6 +1344,12 @@ export function DesignBoard({
                       onClick={() => commit((current) => addDesignBoardScreen(current, page.name, onPage))}
                     >
                       {page.name}
+                    </button>
+                  ))}
+                  {missingFiles.length > 0 ? <p className={styles.menuHeading}>{t('Documents and sketches')}</p> : null}
+                  {missingFiles.map((entry) => (
+                    <button key={entry.name} type="button" className={styles.menuItem} onClick={() => addFileCard(entry.name)}>
+                      {entry.name}
                     </button>
                   ))}
                 </div>
@@ -1503,6 +1537,31 @@ export function DesignBoard({
                         }}
                       />
                     ) : item.text ? <div className={styles.shapeText} style={shapeTextStyle(item)} dir="auto">{item.text}</div> : null}
+                    {handles}
+                  </div>
+                );
+              }
+              if (item.type === 'file') {
+                return (
+                  <div
+                    key={item.id}
+                    className={styles.card}
+                    data-board-item={item.id}
+                    data-file={item.file}
+                    data-selected={selected || undefined}
+                    style={position}
+                  >
+                    <div className={styles.cardBody}>
+                      <BoardFileView
+                        projectId={projectId}
+                        card={item}
+                        file={fileByName.get(item.file)}
+                        missingLabel={t('This file no longer exists')}
+                      />
+                    </div>
+                    <div className={styles.label} style={{ transform: `scale(${scaleBack}) translateY(-100%)`, maxWidth: item.w * view.zoom }}>
+                      <span dir="auto">{item.file.split('/').pop()}</span>
+                    </div>
                     {handles}
                   </div>
                 );
@@ -1794,7 +1853,10 @@ export function DesignBoard({
                 <Button variant="ghost" size="xs" onClick={() => onOpenFile(presentScreens[0]!.file)}>{t('Open page')}</Button>
               </>
             ) : null}
-            {selectedItems.length === 1 && selectedItems[0]!.type !== 'screen' ? (
+            {presentCards.length === 1 && selection.size === 1 ? (
+              <Button variant="ghost" size="xs" onClick={() => onOpenFile(presentCards[0]!.file)}>{t('Open')}</Button>
+            ) : null}
+            {selectedItems.length === 1 && (selectedItems[0]!.type === 'note' || selectedItems[0]!.type === 'shape') ? (
               <Button variant="ghost" size="xs" onClick={() => commit((current) => updateItem(current, selectedItems[0]!.id, nextColor))}>
                 {t('Color')}
               </Button>
