@@ -39,6 +39,7 @@ import { useT } from './host/i18n';
 import {
   fetchProjectFileText,
   projectBaseHref,
+  projectImageUrl,
   uploadProjectImage,
   writeProjectTextFile,
 } from './host/files';
@@ -823,6 +824,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
               onResetDraft={() => reload(chosenRef.current)}
               onUndo={undo}
               onRedo={redo}
+              imageUrl={(src) => projectImageUrl(projectId, file.name, src)}
               onPickImage={async (image) => {
                 const path = await uploadProjectImage(projectId, image);
                 if (!path) return null;

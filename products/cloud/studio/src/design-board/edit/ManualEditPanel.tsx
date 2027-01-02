@@ -4,6 +4,8 @@ import './manualEdit.css';
 import { useT } from '../host/i18n';
 import { emptyManualEditStyles, type ManualEditHistoryEntry, type ManualEditPatch, type ManualEditStyles, type ManualEditTarget } from './types';
 import { Icon } from '../host/Icon';
+import { ImageCropDialog } from './ImageCropDialog';
+import { cropFileName } from './image-crop';
 
 type ProjectDesignTokenSuggestionProp =
   | 'color' | 'backgroundColor' | 'borderColor' | 'fontFamily' | 'fontSize' | 'fontWeight' | 'lineHeight' | 'letterSpacing'
@@ -57,6 +59,7 @@ export function ManualEditPanel({
   onExit,
   onApplyPatch,
   onPickImage,
+  imageUrl,
   tokenSuggestions = [],
   tokenSuggestionsLoading = false,
   onApplyTokenSuggestion,
@@ -84,6 +87,8 @@ export function ManualEditPanel({
   onInvalidStyle?: (id: string, keys: Array<keyof ManualEditStyles>) => void;
   onApplyPatch: (patch: ManualEditPatch, label: string) => void;
   onPickImage?: (file: File) => Promise<string | null>;
+  /** Where the picture of a `src` can be read, to cut it. */
+  imageUrl?: (src: string) => string;
   tokenSuggestions?: ProjectDesignTokenSuggestion[];
   tokenSuggestionsLoading?: boolean;
   onApplyTokenSuggestion?: (prop: keyof ManualEditStyles, value: string) => void;
@@ -106,6 +111,7 @@ export function ManualEditPanel({
 }) {
   const t = useT();
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [cropping, setCropping] = useState<{ id: string; src: string; alt: string } | null>(null);
   // Pin toggle: draggable (pin pulled out) vs locked/fixed (pin pushed in).
   // The lock lives in the parent so it can ALSO freeze the panel's position —
   // a locked panel never follows the selected element.
@@ -313,8 +319,30 @@ export function ManualEditPanel({
                     }
                   }}
                 />
+                {imageUrl && draft.src ? (
+                  <Button variant="plain"
+                    type="button"
+                    className="cc-action-btn"
+                    disabled={uploadingImage || busy}
+                    onClick={() => setCropping({ id: targetForInspector.id, src: draft.src, alt: draft.alt })}
+                  >
+                    {t('Crop picture')}
+                  </Button>
+                ) : null}
               </div>
             </div>
+          ) : null}
+          {cropping && imageUrl && onPickImage ? (
+            <ImageCropDialog
+              src={imageUrl(cropping.src)}
+              fileName={cropFileName(cropping.src)}
+              onClose={() => setCropping(null)}
+              onCrop={async (file) => {
+                const src = await onPickImage(file);
+                if (!src) throw new Error('upload failed');
+                onApplyPatch({ id: cropping.id, kind: 'set-image', src, alt: cropping.alt }, t('Crop picture'));
+              }}
+            />
           ) : null}
         </div>
 
