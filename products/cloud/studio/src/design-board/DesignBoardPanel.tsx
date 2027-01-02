@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { addNewDesignBoardScreens, emptyDesignBoard, isDesignBoardFileName } from '../../../shared/design-board';
-import { designProjectPrompt, designRoutes, type DesignProjectDetail } from '../../../shared/design-project';
+import { designProjectPrompt, designRoutes, type DesignComment, type DesignProjectDetail } from '../../../shared/design-project';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent';
+import { designClient } from '../design/designClient';
 import { buildDesignSelectionAttachment } from '../design/designSuperAgentBridge';
 import { DesignBoard, type BoardTask, type TaskResult } from './DesignBoard';
 import { saveDesignBoard } from './host/boards';
+import { boardComments, type PreviewCommentTarget } from './host/comments';
 import { boardProjectFiles } from './host/files';
 import { useT } from './host/i18n';
 import styles from './DesignBoard.module.css';
@@ -15,6 +17,8 @@ const TASK_VIEWPORT = { width: 1280, height: 800 };
 
 export interface DesignBoardPanelProps {
   project: DesignProjectDetail;
+  comments: readonly DesignComment[];
+  onComments: (comments: DesignComment[]) => void;
   onRefresh: () => Promise<void>;
   /** Shows a file outside the board. */
   onOpenFile: (path: string) => void;
@@ -25,7 +29,7 @@ export interface DesignBoardPanelProps {
 
 /** The board of a design project, made on first use from the pages the project has. */
 export function DesignBoardPanel({
-  project, onRefresh, onOpenFile, promptOptions, artifactId, onAttachToChat,
+  project, comments, onComments, onRefresh, onOpenFile, promptOptions, artifactId, onAttachToChat,
 }: DesignBoardPanelProps) {
   const t = useT();
   const files = useMemo(() => boardProjectFiles(project), [project]);
@@ -83,6 +87,25 @@ export function DesignBoardPanel({
       return false;
     }
   };
+  const saveComment = async (target: PreviewCommentTarget, text: string) => {
+    try {
+      const { revision } = await designClient.getState(project.id);
+      onComments((await designClient.createComment(project.id, { text, anchor: target.anchor, expectedRevision: revision })).comments);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const removeComment = async (id: string) => {
+    try {
+      await designClient.deleteComment(project.id, id);
+      onComments(comments.filter(comment => comment.id !== id));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return (
     <DesignBoard
       key={`${project.id}:${file.name}`}
@@ -91,6 +114,9 @@ export function DesignBoardPanel({
       files={files}
       readOnly={readOnly}
       onSendTask={readOnly ? undefined : sendTasks}
+      comments={boardComments(comments)}
+      onSaveComment={readOnly ? undefined : saveComment}
+      onRemoveComment={readOnly ? undefined : removeComment}
       onOpenFile={name => (/\.board\.json$/i.test(name) ? setChosen(name) : onOpenFile(name))}
       onRefreshFiles={onRefresh}
     />

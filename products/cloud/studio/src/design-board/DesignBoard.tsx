@@ -25,6 +25,7 @@ import {
   type DesignBoardItem,
   type DesignBoardScreen,
 } from '../../../shared/design-board';
+import type { PreviewComment, PreviewCommentTarget } from './host/comments';
 import { useT } from './host/i18n';
 import { fetchDesignBoard, saveDesignBoard } from './host/boards';
 import { downloadFile } from './host/files';
@@ -59,7 +60,12 @@ import { BoardSession, type BoardSessionState } from './board-session';
 import { BOARD_PAPER } from './host/paper';
 import styles from './DesignBoard.module.css';
 
-type Tool = 'select' | 'pan' | 'note' | 'connect';
+type Tool = 'select' | 'pan' | 'note' | 'connect' | 'comment';
+
+/** What the comment card is about: a new spot on a page, or a saved comment. */
+type CommentCard =
+  | { screenId: string; target: PreviewCommentTarget }
+  | { screenId: string; saved: PreviewComment };
 
 type Gesture =
   | { kind: 'pan'; start: Point; origin: Viewport }
@@ -85,10 +91,14 @@ export interface DesignBoardProps {
   readOnly: boolean;
   /** Queues a chat task about these pages. Absent when chat cannot take one. */
   onSendTask?: ((tasks: BoardTask[]) => Promise<TaskResult>) | undefined;
+  comments?: readonly PreviewComment[] | undefined;
+  onSaveComment?: ((target: PreviewCommentTarget, note: string) => Promise<boolean>) | undefined;
+  onRemoveComment?: ((commentId: string) => Promise<boolean>) | undefined;
   onOpenFile: (name: string) => void;
   onRefreshFiles: () => Promise<unknown> | unknown;
 }
 
+const NO_COMMENTS: readonly PreviewComment[] = [];
 const MAX_LIVE_SCREENS = 12;
 /** Keep in step with `.sidebar` in the stylesheet. */
 const EDITOR_WIDTH = 330;
@@ -198,6 +208,52 @@ function ToolButton({ icon, label, active, disabled, onClick, children }: {
   );
 }
 
+/** Roughly the card's size, to keep it inside the canvas. */
+const COMMENT_CARD = { w: 280, h: 150 };
+
+function CommentEditor({ card, style, onSave, onSend, onRemove }: {
+  card: CommentCard;
+  style: CSSProperties;
+  onSave: ((note: string) => Promise<boolean>) | undefined;
+  onSend: ((note: string) => Promise<boolean>) | undefined;
+  onRemove: (() => Promise<void>) | undefined;
+}) {
+  const t = useT();
+  const saved = 'saved' in card ? card.saved : null;
+  const [note, setNote] = useState(saved?.note ?? '');
+  const [busy, setBusy] = useState(false);
+  const run = (task: () => Promise<unknown>) => {
+    setBusy(true);
+    void task().finally(() => setBusy(false));
+  };
+  const text = note.trim();
+  return (
+    <div
+      className={styles.commentCard}
+      style={style}
+      data-testid="board-comment-card"
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <textarea
+        value={note}
+        rows={3}
+        dir="auto"
+        autoFocus={!saved}
+        readOnly={Boolean(saved)}
+        placeholder={t('Comment on this element…')}
+        aria-label={t('Comment on this element…')}
+        onChange={(event) => setNote(event.target.value)}
+      />
+      <div className={styles.commentActions}>
+        {onRemove ? <Button size="xs" variant="ghost" disabled={busy} onClick={() => run(onRemove)}>{t('Delete')}</Button> : null}
+        {onSave ? <Button size="xs" variant="secondary" disabled={busy || !text} onClick={() => run(() => onSave(text))}>{t('Comment')}</Button> : null}
+        {onSend ? <Button size="xs" variant="primary" disabled={busy || !text} onClick={() => run(() => onSend(text))}>{t('Send to agent')}</Button> : null}
+      </div>
+    </div>
+  );
+}
+
 const CursorIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden>
     <path d="M5 3l14 8-6 2-3 6z" />
@@ -210,7 +266,8 @@ const HandIcon = () => (
 );
 
 export function DesignBoard({
-  projectId, file, files, readOnly, onSendTask, onOpenFile, onRefreshFiles,
+  projectId, file, files, readOnly, onSendTask, comments = NO_COMMENTS,
+  onSaveComment, onRemoveComment, onOpenFile, onRefreshFiles,
 }: DesignBoardProps) {
   const t = useT();
   const path = file.name;
@@ -264,6 +321,7 @@ export function DesignBoard({
   /** The screen whose page elements are being edited. */
   const [pageEditId, setPageEditId] = useState<string | null>(null);
   const pageEditorRef = useRef<BoardPageEditorHandle | null>(null);
+  const [commentCard, setCommentCard] = useState<CommentCard | null>(null);
   const [sidebar, setSidebar] = useState<HTMLElement | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [request, setRequest] = useState('');
@@ -391,6 +449,7 @@ export function DesignBoard({
     const world = toWorld(point, viewport);
     const itemId = targetId(event.target, 'data-board-item');
     if (interactiveId) setInteractiveId(null);
+    if (commentCard) setCommentCard(null);
     if (pageEditId && itemId !== pageEditId) void pageEditorRef.current?.close();
 
     if (event.button === 1 || tool === 'pan' || spaceHeld) {
@@ -413,6 +472,8 @@ export function DesignBoard({
       setEditing({ kind: 'note', id });
       return;
     }
+    // Pages answer the comment tool themselves; between them there is nothing to name.
+    if (tool === 'comment') return;
     if (tool === 'connect') {
       if (!itemId) return;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -580,6 +641,34 @@ export function DesignBoard({
     if (pageEditId && !screens.some((screen) => screen.id === pageEditId && pageByName.has(screen.file))) setPageEditId(null);
   }, [pageEditId, screens, pageByName]);
 
+  // --- comments -----------------------------------------------------------
+  const onCommentTarget = useCallback((screenId: string, target: PreviewCommentTarget) => {
+    setCommentCard({ screenId, target });
+  }, []);
+  const commentsByFile = useMemo(() => {
+    const byFile = new Map<string, PreviewComment[]>();
+    for (const comment of comments) {
+      byFile.set(comment.filePath, [...byFile.get(comment.filePath) ?? [], comment]);
+    }
+    return byFile;
+  }, [comments]);
+  async function saveComment(target: PreviewCommentTarget, note: string): Promise<boolean> {
+    if (!onSaveComment || !await onSaveComment(target, note)) return false;
+    setCommentCard(null);
+    setNotice(t('Comment saved'));
+    return true;
+  }
+  async function sendComment(card: CommentCard, note: string): Promise<boolean> {
+    const about = 'saved' in card ? card.saved : card.target;
+    const element = 'saved' in card ? card.saved.source.anchor.element : card.target.anchor.element;
+    const task = `@${about.filePath}${element ? ` › ${element.text || element.label} (${element.selector})` : ''}\n${note}`;
+    const sent = await onSendTask?.([{ prompt: task, files: [about.filePath] }]);
+    setNotice(t(sent ? TASK_NOTICE[sent] : 'The task could not be sent'));
+    if (!sent) return false;
+    setCommentCard(null);
+    return true;
+  }
+
   const presentScreens = selectedScreens.filter((screen) => pageByName.has(screen.file));
   async function sendTasks(tasks: BoardTask[]) {
     if (!onSendTask || sending || tasks.length === 0) return;
@@ -649,7 +738,8 @@ export function DesignBoard({
     if (pageEditId && key !== 'escape' && !(command && ['=', '+', '-', '0'].includes(key))) return;
     if (event.key === ' ' && !onControl) setSpaceHeld(true);
     else if (key === 'escape') {
-      if (interactiveId) setInteractiveId(null);
+      if (commentCard) setCommentCard(null);
+      else if (interactiveId) setInteractiveId(null);
       else if (pageEditId) void pageEditorRef.current?.close();
       else if (addMenuOpen) setAddMenuOpen(false);
       else {
@@ -710,7 +800,10 @@ export function DesignBoard({
         <ToolButton label={t('Pan')} active={tool === 'pan'} onClick={() => setTool('pan')}><HandIcon /></ToolButton>
         {readOnly ? null : (
           <>
-            <ToolButton icon="comment" label={t('Note')} active={tool === 'note'} onClick={() => setTool('note')} />
+            <ToolButton icon="file-text" label={t('Note')} active={tool === 'note'} onClick={() => setTool('note')} />
+            {onSaveComment ? (
+              <ToolButton icon="comment" label={t('Comment')} active={tool === 'comment'} onClick={() => setTool('comment')} />
+            ) : null}
             <ToolButton icon="nodes" label={t('Connect')} active={tool === 'connect'} onClick={() => setTool('connect')} />
             <span className={styles.separator} />
             <div className={styles.menuAnchor}>
@@ -917,6 +1010,8 @@ export function DesignBoard({
                     url={url}
                     live={live.has(item.id)}
                     interactive={interactiveId === item.id}
+                    commenting={tool === 'comment'}
+                    onCommentTarget={onCommentTarget}
                     picture={captured?.picture ?? undefined}
                     wantsPicture={picturesNeeded && captured?.url !== url}
                     missingLabel={t('This page no longer exists')}
@@ -944,6 +1039,26 @@ export function DesignBoard({
                     ) : <span dir="auto">{title}</span>}
                   </div>
                   {handles}
+                  {(commentsByFile.get(item.file) ?? []).map((comment, order) => (
+                    <button
+                      key={comment.id}
+                      type="button"
+                      className={styles.pin}
+                      style={{
+                        left: Math.min(item.w, Math.max(0, comment.position.x + comment.position.width)),
+                        top: Math.min(item.h, Math.max(0, comment.position.y)),
+                        transform: `translate(-50%, -50%) scale(${scaleBack})`,
+                      }}
+                      title={comment.note}
+                      aria-label={`${t('Comment')} ${order + 1}`}
+                      data-testid="board-comment-pin"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                      onClick={() => setCommentCard({ screenId: item.id, saved: comment })}
+                    >
+                      {order + 1}
+                    </button>
+                  ))}
                 </div>
               );
             })}
@@ -1017,6 +1132,30 @@ export function DesignBoard({
           })}
         </div>
 
+        {commentCard ? (() => {
+          const screen = byId.get(commentCard.screenId);
+          if (!screen) return null;
+          const { position } = 'saved' in commentCard ? commentCard.saved : commentCard.target;
+          const at = {
+            x: (screen.x + Math.min(screen.w, position.x)) * view.zoom + view.x,
+            y: (screen.y + Math.min(screen.h, position.y + position.height)) * view.zoom + view.y + 8,
+          };
+          return (
+            <CommentEditor
+              key={'saved' in commentCard ? commentCard.saved.id : commentCard.target.elementId}
+              card={commentCard}
+              style={{
+                left: Math.max(8, Math.min(size.w - COMMENT_CARD.w - 8, at.x)),
+                top: Math.max(8, Math.min(size.h - COMMENT_CARD.h - 8, at.y)),
+              }}
+              onSave={'target' in commentCard ? (note) => saveComment(commentCard.target, note) : undefined}
+              onSend={onSendTask ? (note) => sendComment(commentCard, note) : undefined}
+              onRemove={'saved' in commentCard && onRemoveComment ? async () => {
+                if (await onRemoveComment(commentCard.saved.id)) setCommentCard(null);
+              } : undefined}
+            />
+          );
+        })() : null}
         {gesture?.kind === 'marquee' ? (() => {
           const rect = rectFromPoints(gesture.start, gesture.end);
           return (

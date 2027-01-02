@@ -1849,6 +1849,8 @@ export function DesignProjectEditor({
           {embeddedToolbar}
           <DesignBoardPanel
             project={project}
+            comments={comments}
+            onComments={setComments}
             onRefresh={refresh}
             onOpenFile={openFile}
             promptOptions={promptOptions}
