@@ -45,3 +45,6 @@ and refuses them.
   even). While a page is being edited the same tools add ordinary elements to it.
   Grouped elements share a `data-od-group` name and stay where they are in the
   document, since a wrapper would break page styles.
+- **Board pages** are separate canvases in one board. New files join the page of
+  their variant source or folder neighbours, else the first page. A screen is on one
+  page at a time. Export covers the open page.

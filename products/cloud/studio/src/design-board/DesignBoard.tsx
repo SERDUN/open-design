@@ -19,12 +19,16 @@ import {
   DESIGN_BOARD_SHAPES,
   DESIGN_BOARD_SHAPE_COLORS,
   DESIGN_BOARD_TEXT_SIZE,
+  addDesignBoardPage,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
+  designBoardPageView,
   designBoardScreenId,
   designBoardVariantFiles,
   freeDesignBoardSpot,
+  moveToDesignBoardPage,
   removeDesignBoardItems,
+  removeDesignBoardPage,
   type DesignBoardDocument,
   type DesignBoardFrame,
   type DesignBoardItem,
@@ -40,9 +44,10 @@ import type { ProjectFile } from './host/files';
 import { randomUUID } from './host/uuid';
 import { useVisibilityPolling } from '../hooks/useVisibilityPolling';
 import { Icon, type IconName } from './host/Icon';
+import { BoardPages } from './BoardPages';
 import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
 import { BoardScreenView } from './BoardScreenView';
-import { ShapeDrawing, shapeTextStyle } from './BoardShapeView';
+import { ShapeDrawing, noteTextStyle, shapeTextStyle } from './BoardShapeView';
 import { boardSelection, exportBoardImage, exportBoardPdf, screenTitle, textBoxHeight } from './board-export';
 import {
   FRAME_INSETS,
@@ -129,7 +134,8 @@ const DRAG_THRESHOLD_PX = 3;
 const SNAP_PX = 6;
 const COPY_GAP = 120;
 const NOTE_SIZE = { w: 280, h: 160 };
-const PAGE_ASSET = /\.(css|m?js|jsx|svg|png|jpe?g|webp|gif|avif|woff2?)$/i;
+/** Component pages are parts of the pages that import them. */
+const PAGE_ASSET = /\.(css|dc\.html|m?js|jsx|svg|png|jpe?g|webp|gif|avif|woff2?)$/i;
 const LOADING: BoardSessionState = {
   status: 'loading', board: null, saveState: 'saved', skipped: 0, canUndo: false, canRedo: false,
 };
@@ -148,8 +154,20 @@ function hashText(text: string): string {
   return (hash >>> 0).toString(36);
 }
 
-function viewportKey(projectId: string, path: string): string {
-  return `od:board-viewport:${projectId}:${path}`;
+function viewportKey(projectId: string, path: string, page: string | undefined): string {
+  return `od:board-viewport:${projectId}:${path}${page ? `:${page}` : ''}`;
+}
+
+function pageKey(projectId: string, path: string): string {
+  return `od:board-page:${projectId}:${path}`;
+}
+
+function readPage(key: string): string | undefined {
+  try {
+    return localStorage.getItem(key) ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function readViewport(key: string): Viewport | null {
@@ -380,18 +398,23 @@ export function DesignBoard({
   // Anyone may write the board: this tab, another, the agent.
   useVisibilityPolling(() => session?.refresh(), { enabled: session !== null, intervalMs: 2500 });
 
-  const { board: stored, status } = state;
+  const { board: whole, status } = state;
+  // Everything on screen is one page of the board; edits go to the whole board.
+  const [wantedPage, setWantedPage] = useState(() => readPage(pageKey(projectId, path)));
+  const pageId = whole?.pages.length ? (whole.pages.find((page) => page.id === wantedPage) ?? whole.pages[0]!).id : undefined;
+  const stored = useMemo(() => (whole ? designBoardPageView(whole, pageId) : null), [whole, pageId]);
   const pages = useMemo(() => files.filter((entry) => entry.kind === 'html'), [files]);
   useEffect(() => {
-    if (!session || !stored || readOnly) return;
+    if (!session || !whole || readOnly) return;
     // Not undoable: undoing it would only make the page come straight back.
-    session.commit(addNewDesignBoardScreens(stored, pages.map((page) => page.name)), { undoable: false });
-  }, [session, stored, pages, readOnly]);
+    session.commit(addNewDesignBoardScreens(whole, pages.map((page) => page.name)), { undoable: false });
+  }, [session, whole, pages, readOnly]);
 
   const commit = useCallback((change: (board: DesignBoardDocument) => DesignBoardDocument) => {
     const current = session?.getState().board;
     if (session && current && !readOnly) session.commit(change(current));
   }, [session, readOnly]);
+  const onPage = pageId ? { page: pageId } : {};
 
   // --- view ---------------------------------------------------------------
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -432,14 +455,14 @@ export function DesignBoard({
     return () => observer.disconnect();
   }, [ready]);
 
-  const storageKey = viewportKey(projectId, path);
+  const storageKey = viewportKey(projectId, path, pageId);
   const fittedKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!stored || size.w === 0 || fittedKeyRef.current === storageKey) return;
     // An empty board has nothing to fit yet; wait for its first pages.
-    if (stored.items.length > 0) fittedKeyRef.current = storageKey;
+    if (stored.items.length > 0 || pageId) fittedKeyRef.current = storageKey;
     setViewport(readViewport(storageKey) ?? fitViewport(boardRect(stored), size));
-  }, [stored, size, storageKey]);
+  }, [stored, size, storageKey, pageId]);
   useEffect(() => {
     if (!viewport || fittedKeyRef.current !== storageKey) return;
     const timer = setTimeout(() => {
@@ -558,7 +581,7 @@ export function DesignBoard({
       commit((current) => ({
         ...current,
         items: [...current.items, {
-          type: 'note', id, x: Math.round(world.x), y: Math.round(world.y), ...NOTE_SIZE, text: '', color: 'yellow',
+          type: 'note', id, x: Math.round(world.x), y: Math.round(world.y), ...NOTE_SIZE, text: '', color: 'yellow', ...onPage,
         }],
       }));
       setTool('select');
@@ -660,10 +683,16 @@ export function DesignBoard({
     if (!current) return;
     setGesture(null);
     if (current.kind === 'move' || current.kind === 'resize') {
-      commit((latest) => applyGesture(latest, current));
+      commit((latest) => {
+        const next = applyGesture(latest, current);
+        // Another width breaks text into other lines.
+        return current.kind === 'move' ? next : updateItem(next, current.id, (item) => (
+          item.type === 'shape' && item.shape === 'text' ? { ...item, h: textBoxHeight(item.text, item.w, item.textSize, item.bold) } : item
+        ));
+      });
     } else if (current.kind === 'draw') {
       const { item } = current;
-      commit((latest) => ({ ...latest, items: [...latest.items, item] }));
+      commit((latest) => ({ ...latest, items: [...latest.items, { ...item, ...onPage }] }));
       setTool('select');
       setSelection(new Set([item.id]));
       if (item.shape === 'text') setEditing({ kind: 'shape', id: item.id });
@@ -752,18 +781,18 @@ export function DesignBoard({
       item.type === 'screen' && selection.has(item.id) ? { ...item, frame, ...DESIGN_BOARD_FRAME_SIZES[frame] } : item
     )),
   }));
-  /** Put a page this board just wrote where it belongs, even if auto-add saw it first. */
-  const placePage = (name: string, wanted: Pick<DesignBoardScreen, 'x' | 'y' | 'w' | 'h' | 'frame'>) => commit((current) => {
-    const others = current.items.filter((item) => item.type !== 'screen' || item.file !== name);
-    const place = { ...wanted, ...freeDesignBoardSpot(others, wanted) };
-    const board = addDesignBoardScreen(current, name, place);
-    return {
-      ...board,
-      items: board.items.map((item) => (item.type === 'screen' && item.file === name ? { ...item, ...place } : item)),
-    };
-  });
-  const freeName = (make: (index: number) => string): string => {
-    const taken = new Set(files.map((entry) => entry.name.toLowerCase()));
+  /**
+   * Keep files this board is about to write from joining by themselves. They go
+   * where they belong in one step, and undoing that step leaves them off.
+   */
+  const holdBack = (names: readonly string[], hold: boolean) => {
+    const current = session?.getState().board;
+    if (!session || !current) return;
+    const others = current.hiddenFiles.filter((name) => !names.includes(name));
+    session.commit({ ...current, hiddenFiles: hold ? [...others, ...names] : others }, { undoable: false });
+  };
+  const freeName = (make: (index: number) => string, alsoTaken: readonly string[] = []): string => {
+    const taken = new Set([...files.map((entry) => entry.name), ...alsoTaken].map((name) => name.toLowerCase()));
     for (let index = 1; ; index += 1) {
       const name = make(index);
       if (!taken.has(name.toLowerCase())) return name;
@@ -780,47 +809,138 @@ export function DesignBoard({
       setFiling(false);
     }
   }
-  const duplicateSelection = () => writePages(async () => {
-    let done = true;
-    const copies = new Set<string>();
-    for (const item of selectedItems) {
+  /**
+   * Copies of items by the id of the original, with new files behind the
+   * screens. Nothing is on the board yet; the caller places them in one step.
+   */
+  async function copyItems(items: readonly DesignBoardItem[]) {
+    const names = new Map<string, string>();
+    for (const item of items) {
+      if (item.type !== 'screen') continue;
+      const [, base, extension] = /^(.*?)((?:\.dc)?\.html?)$/i.exec(item.file) ?? ['', item.file, '.html'];
+      names.set(item.id, freeName((index) => `${base}-copy${index === 1 ? '' : `-${index}`}${extension}`, [...names.values()]));
+    }
+    holdBack([...names.values()], true);
+    const copies = new Map<string, DesignBoardItem>();
+    const failed: string[] = [];
+    for (const item of items) {
+      const { groupId: _groupId, page: _page, ...copy } = item;
       if (item.type !== 'screen') {
-        const id = `${item.type}-${randomUUID()}`;
-        const { groupId: _groupId, ...copy } = item;
-        commit((current) => ({ ...current, items: [...current.items, { ...copy, id, x: item.x + 40, y: item.y + 40 }] }));
-        copies.add(id);
+        copies.set(item.id, { ...copy, id: `${item.type}-${randomUUID()}` } as DesignBoardItem);
         continue;
       }
+      const name = names.get(item.id)!;
       const source = pageByName.has(item.file)
         ? await fetchProjectFileText(projectId, item.file)
         : null;
-      const base = item.file.replace(/\.html?$/i, '');
-      const name = freeName((index) => `${base}-copy${index === 1 ? '' : `-${index}`}.html`);
       const saved = source === null ? null : await writeProjectTextFile(projectId, name, source);
-      if (!saved) {
-        done = false;
-        continue;
-      }
-      placePage(saved.name, { x: item.x + item.w + COPY_GAP, y: item.y, w: item.w, h: item.h, frame: item.frame });
-      copies.add(designBoardScreenId(saved.name));
+      if (saved) copies.set(item.id, { ...copy, id: designBoardScreenId(saved.name), file: saved.name } as DesignBoardItem);
+      else failed.push(name);
     }
-    if (copies.size > 0) setSelection(copies);
+    if (failed.length > 0) holdBack(failed, false);
+    return { copies, done: failed.length === 0 };
+  }
+  const duplicateSelection = () => writePages(async () => {
+    const { copies, done } = await copyItems(selectedItems);
+    if (copies.size === 0) return done;
+    commit((current) => {
+      const items = [...current.items];
+      for (const copy of copies.values()) {
+        const spot = copy.type === 'screen'
+          ? freeDesignBoardSpot(items.filter((item) => item.page === pageId), { ...copy, x: copy.x + copy.w + COPY_GAP })
+          : { x: copy.x + 40, y: copy.y + 40 };
+        items.push({ ...copy, ...spot, ...onPage });
+      }
+      return { ...current, items };
+    });
+    setSelection(new Set([...copies.values()].map((copy) => copy.id)));
     return done;
   });
   const createPage = () => writePages(async () => {
     const dir = screens[0]?.file.includes('/') ? `${screens[0].file.split('/').slice(0, -1).join('/')}/` : '';
     const name = freeName((index) => `${dir}page-${index}.html`);
     const title = name.split('/').pop()!.replace(/\.html$/, '');
+    holdBack([name], true);
     const saved = await writeProjectTextFile(projectId, name, blankPage(title));
-    if (!saved) return false;
-    // Look like the page next to it, in the middle of what is on screen.
+    if (!saved) {
+      holdBack([name], false);
+      return false;
+    }
+    // Look like the page next to it, right of everything there is.
     const like = selectedScreens[0] ?? screens.at(-1);
     const shape = { frame: like?.frame ?? 'none', w: like?.w ?? DESIGN_BOARD_FRAME_SIZES.none.w, h: like?.h ?? DESIGN_BOARD_FRAME_SIZES.none.h };
     const right = boardRect(board ?? { ...stored!, items: [] });
-    placePage(saved.name, { ...shape, x: Math.round(right ? right.x + right.w + COPY_GAP : 0), y: Math.round(like?.y ?? 0) });
+    const place = { ...shape, x: Math.round(right ? right.x + right.w + COPY_GAP : 0), y: Math.round(like?.y ?? 0) };
+    commit((current) => addDesignBoardScreen(current, saved.name, { ...place, ...onPage }));
     setSelection(new Set([designBoardScreenId(saved.name)]));
     return true;
   });
+
+  // --- board pages ----------------------------------------------------------
+  const boardPages = whole?.pages ?? [];
+  function openPage(id: string) {
+    if (id === pageId) return;
+    void pageEditorRef.current?.close();
+    setPageEditId(null);
+    setInteractiveId(null);
+    setCommentCard(null);
+    setEditing(null);
+    setGesture(null);
+    setSelection(new Set());
+    setWantedPage(id);
+    try {
+      localStorage.setItem(pageKey(projectId, path), id);
+    } catch {
+      // The board still opens, on its first page.
+    }
+  }
+  const pageName = (index: number) => t('Page {n}', { n: index });
+  const pageNames = boardPages.length > 0 ? boardPages.map((page) => page.name) : [pageName(1)];
+  const freePageName = (from: number, make: (index: number) => string): string => {
+    let index = from;
+    while (pageNames.includes(make(index))) index += 1;
+    return make(index);
+  };
+  function addPage() {
+    const page = { id: `page-${randomUUID()}`, name: freePageName(pageNames.length + 1, pageName) };
+    commit((current) => addDesignBoardPage(current, page, pageName(1)));
+    openPage(page.id);
+  }
+  const duplicatePage = (id: string) => writePages(async () => {
+    const source = whole && designBoardPageView(whole, id);
+    if (!source) return false;
+    const name = boardPages.find((entry) => entry.id === id)?.name ?? pageName(1);
+    const page = { id: `page-${randomUUID()}`, name: freePageName(2, (index) => `${name} (${index})`) };
+    const { copies, done } = await copyItems(source.items);
+    const groups = new Map(source.groups.map((group) => [group.id, `group-${randomUUID()}`]));
+    const items = source.items.flatMap((item): DesignBoardItem[] => {
+      const copy = copies.get(item.id);
+      return copy ? [{ ...copy, page: page.id, ...(item.groupId ? { groupId: groups.get(item.groupId)! } : {}) }] : [];
+    });
+    commit((current) => {
+      const board = addDesignBoardPage(current, page, pageName(1));
+      return {
+        ...board,
+        items: [...board.items, ...items],
+        groups: [...board.groups, ...source.groups.map((group) => ({ ...group, id: groups.get(group.id)! }))],
+        connectors: [...board.connectors, ...source.connectors.flatMap((connector) => {
+          const [from, to] = [copies.get(connector.from)?.id, copies.get(connector.to)?.id];
+          return from && to ? [{ ...connector, id: `connector-${randomUUID()}`, from, to }] : [];
+        })],
+      };
+    });
+    openPage(page.id);
+    return done;
+  });
+  const reorderPage = (id: string, by: -1 | 1) => commit((current) => {
+    const from = current.pages.findIndex((page) => page.id === id);
+    const order = [...current.pages];
+    const [page] = order.splice(from, 1);
+    if (!page || from + by < 0 || from + by > order.length) return current;
+    order.splice(from + by, 0, page);
+    return { ...current, pages: order };
+  });
+
   const align = (to: Alignment) => commit((current) => alignItems(current, selection, to));
 
   const zoomBy = (factor: number) => setViewport((current) => (
@@ -942,12 +1062,18 @@ export function DesignBoard({
       arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1],
     };
     const onControl = event.target instanceof HTMLElement && event.target.closest('button');
-    if (!command && !event.altKey && !readOnly && !interactiveId && TOOL_KEYS[event.code]) {
-      setTool(TOOL_KEYS[event.code]!);
+    const toolKey = TOOL_KEYS[event.code];
+    // Inside a page only the drawing tools have something to do.
+    if (toolKey && !command && !event.altKey && !readOnly && !interactiveId && (!pageEditId || toolKey === 'select' || drawingTool(toolKey))) {
+      setTool(toolKey);
       event.preventDefault();
       return;
     }
     // While a page is open its elements own the edit keys, not the board.
+    if (pageEditId && !drawingTool(tool) && pageEditorRef.current?.press({ key: event.key, code: event.code, command, shift: event.shiftKey })) {
+      event.preventDefault();
+      return;
+    }
     if (pageEditId && key !== 'escape' && !(command && ['=', '+', '-', '0'].includes(key))) return;
     if (event.key === ' ' && !onControl) setSpaceHeld(true);
     else if (key === 'escape') {
@@ -997,7 +1123,7 @@ export function DesignBoard({
   }
 
   const scaleBack = 1 / view.zoom;
-  const missingPages = pages.filter((page) => !screens.some((screen) => screen.file === page.name));
+  const missingPages = pages.filter((page) => !whole?.items.some((item) => item.type === 'screen' && item.file === page.name));
   const commonFrame = selectedScreens.every((screen) => screen.frame === selectedScreens[0]?.frame)
     ? selectedScreens[0]?.frame : undefined;
   const panning = tool === 'pan' || spaceHeld;
@@ -1082,7 +1208,7 @@ export function DesignBoard({
                       key={page.name}
                       type="button"
                       className={styles.menuItem}
-                      onClick={() => commit((current) => addDesignBoardScreen(current, page.name))}
+                      onClick={() => commit((current) => addDesignBoardScreen(current, page.name, onPage))}
                     >
                       {page.name}
                     </button>
@@ -1225,6 +1351,7 @@ export function DesignBoard({
                         value={item.text}
                         label={t('Note')}
                         className={styles.noteInput}
+                        style={noteTextStyle(item)}
                         onDone={(value) => {
                           setEditing(null);
                           if (value !== null) commit((current) => updateItem(current, item.id, (entry) => (
@@ -1232,7 +1359,7 @@ export function DesignBoard({
                           )));
                         }}
                       />
-                    ) : <div className={styles.noteText} dir="auto">{item.text}</div>}
+                    ) : <div className={styles.noteText} style={noteTextStyle(item)} dir="auto">{item.text}</div>}
                     {handles}
                   </div>
                 );
@@ -1265,7 +1392,7 @@ export function DesignBoard({
                             commit((current) => removeDesignBoardItems(current, new Set([item.id])));
                           } else if (value !== null) commit((current) => updateItem(current, item.id, (entry) => (
                             entry.type === 'shape'
-                              ? { ...entry, text, ...(entry.shape === 'text' ? { h: textBoxHeight(text, entry.w, entry.textSize) } : {}) }
+                              ? { ...entry, text, ...(entry.shape === 'text' ? { h: textBoxHeight(text, entry.w, entry.textSize, entry.bold) } : {}) }
                               : entry
                           )));
                         }}
@@ -1491,6 +1618,21 @@ export function DesignBoard({
             />
           );
         })() : null}
+        <BoardPages
+          pages={boardPages}
+          currentId={pageId}
+          readOnly={readOnly}
+          busy={filing}
+          onOpen={openPage}
+          onAdd={addPage}
+          onRename={(id, name) => commit((current) => ({
+            ...current,
+            pages: current.pages.map((page) => (page.id === id ? { ...page, name } : page)),
+          }))}
+          onDuplicate={(id) => void duplicatePage(id)}
+          onMove={reorderPage}
+          onRemove={(id) => commit((current) => removeDesignBoardPage(current, id))}
+        />
         {board.items.length === 0 ? <p className={styles.empty}>{t('No pages yet. New pages will appear here.')}</p> : null}
       </div>
       {pageEditId ? <div ref={setSidebar} className={styles.sidebar} /> : null}
@@ -1530,6 +1672,21 @@ export function DesignBoard({
                 {t('Color')}
               </Button>
             ) : null}
+            {selectedItems.length === 1 && selectedItems[0]!.type === 'shape' && selectedItems[0]!.shape !== 'line' ? (
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-pressed={selectedItems[0]!.bold === true}
+                onClick={() => commit((current) => updateItem(current, selectedItems[0]!.id, (item) => {
+                  if (item.type !== 'shape') return item;
+                  const { bold, ...rest } = item;
+                  const next = bold ? rest : { ...rest, bold: true as const };
+                  return next.shape === 'text' ? { ...next, h: textBoxHeight(next.text, next.w, next.textSize, !bold) } : next;
+                }))}
+              >
+                {t('Bold')}
+              </Button>
+            ) : null}
             {selectionGroupId ? (
               <Button variant="ghost" size="xs" onClick={ungroupSelection}>{t('Ungroup')}</Button>
             ) : selectedItems.length > 1 ? (
@@ -1550,6 +1707,23 @@ export function DesignBoard({
                 <ToolButton label={t('Distribute horizontally')} onClick={() => commit((current) => distributeItems(current, selection, 'x'))}><LineIcon path="M4 4v16M20 4v16M10 8h4v8h-4z" /></ToolButton>
                 <ToolButton label={t('Distribute vertically')} onClick={() => commit((current) => distributeItems(current, selection, 'y'))}><LineIcon path="M4 4h16M4 20h16M8 10h8v4H8z" /></ToolButton>
               </>
+            ) : null}
+            {selectedItems.length > 0 && boardPages.length > 1 ? (
+              <select
+                className={styles.frameSelect}
+                aria-label={t('Move to page')}
+                value=""
+                onChange={(event) => {
+                  const target = event.target.value;
+                  commit((current) => moveToDesignBoardPage(current, selection, target));
+                  openPage(target);
+                }}
+              >
+                <option value="" disabled>{t('Move to page')}</option>
+                {boardPages.filter((page) => page.id !== pageId).map((page) => (
+                  <option key={page.id} value={page.id}>{page.name}</option>
+                ))}
+              </select>
             ) : null}
             <Button variant="ghost" size="xs" onClick={removeSelection}>{t('Remove from board')}</Button>
           </div>

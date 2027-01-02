@@ -3,7 +3,7 @@
  *
  * A board is a `*.board.json` file inside a project. It stores LAYOUT only:
  * which project pages are on the canvas, where they sit, and the notes, shapes,
- * groups and arrows around them. The screens themselves stay ordinary project HTML
+ * groups, arrows and pages around them. The screens themselves stay ordinary project HTML
  * files, so an agent edits a screen by editing its file and never has to touch
  * the board.
  *
@@ -16,14 +16,14 @@ export const DESIGN_BOARD_FILE_SUFFIX = '.board.json';
 export const DESIGN_BOARD_FRAMES = ['none', 'phone', 'tablet', 'desktop', 'browser'] as const;
 export type DesignBoardFrame = (typeof DESIGN_BOARD_FRAMES)[number];
 
-export const DESIGN_BOARD_NOTE_COLORS = ['yellow', 'green', 'blue', 'pink'] as const;
+export const DESIGN_BOARD_NOTE_COLORS = ['yellow', 'orange', 'pink', 'purple', 'blue', 'green', 'gray'] as const;
 export type DesignBoardNoteColor = (typeof DESIGN_BOARD_NOTE_COLORS)[number];
 
 export const DESIGN_BOARD_SHAPES = ['rectangle', 'ellipse', 'line', 'text'] as const;
 export type DesignBoardShapeKind = (typeof DESIGN_BOARD_SHAPES)[number];
 
 /** `none` is an outline without a fill, and plain ink for lines and text. */
-export const DESIGN_BOARD_SHAPE_COLORS = ['none', 'gray', ...DESIGN_BOARD_NOTE_COLORS] as const;
+export const DESIGN_BOARD_SHAPE_COLORS = ['none', ...DESIGN_BOARD_NOTE_COLORS] as const;
 export type DesignBoardShapeColor = (typeof DESIGN_BOARD_SHAPE_COLORS)[number];
 
 /** Content size (without device chrome) a frame preset gives a screen. */
@@ -40,6 +40,7 @@ export const DESIGN_BOARD_MAX_SIZE = 10_000;
 /** Drawings may be thinner than a page or a note: a level line has no height. */
 export const DESIGN_BOARD_MIN_SHAPE_SIZE = 1;
 export const DESIGN_BOARD_TEXT_SIZE = 32;
+export const DESIGN_BOARD_NOTE_TEXT_SIZE = 18;
 const TEXT_SIZE_RANGE = [8, 400] as const;
 const MAX_COORDINATE = 1_000_000;
 const SCREEN_GAP = 120;
@@ -54,6 +55,8 @@ interface DesignBoardItemBase {
   w: number;
   h: number;
   groupId?: string;
+  /** Set on every item once the board has pages, and on none before. */
+  page?: string;
 }
 
 export interface DesignBoardScreen extends DesignBoardItemBase {
@@ -68,6 +71,8 @@ export interface DesignBoardNote extends DesignBoardItemBase {
   type: 'note';
   text: string;
   color: DesignBoardNoteColor;
+  /** Absent means DESIGN_BOARD_NOTE_TEXT_SIZE. */
+  textSize?: number;
 }
 
 /** Drawn on the canvas around the pages; never part of a page. */
@@ -78,6 +83,7 @@ export interface DesignBoardShape extends DesignBoardItemBase {
   /** A label inside the shape, or the text itself. Lines have none. */
   text: string;
   textSize: number;
+  bold?: true;
   /** A line runs from the top left corner of its box, or with this from the bottom left. */
   rising?: true;
 }
@@ -87,6 +93,15 @@ export type DesignBoardItem = DesignBoardScreen | DesignBoardNote | DesignBoardS
 export interface DesignBoardGroup {
   id: string;
   title: string;
+}
+
+/**
+ * A canvas of its own inside the board. An HTML page of the project is a
+ * "screen" here; it is on one board page at a time.
+ */
+export interface DesignBoardPage {
+  id: string;
+  name: string;
 }
 
 export interface DesignBoardConnector {
@@ -102,6 +117,8 @@ export interface DesignBoardDocument {
   autoAdd: boolean;
   /** Pages a person took off the board; auto-add must not bring them back. */
   hiddenFiles: string[];
+  /** Empty while the board is a single canvas. */
+  pages: DesignBoardPage[];
   /** Paint order: later items sit on top. */
   items: DesignBoardItem[];
   groups: DesignBoardGroup[];
@@ -158,6 +175,7 @@ export function emptyDesignBoard(): DesignBoardDocument {
     schema: DESIGN_BOARD_SCHEMA,
     autoAdd: true,
     hiddenFiles: [],
+    pages: [],
     items: [],
     groups: [],
     connectors: [],
@@ -201,6 +219,7 @@ function readItem(value: unknown): DesignBoardItem | null {
   const h = finite(value.h);
   if (!id || x === null || y === null || w === null || h === null) return null;
   const groupId = nonEmptyString(value.groupId);
+  const page = nonEmptyString(value.page);
   const minSize = designBoardMinSize(value.type);
   const base = {
     id,
@@ -209,6 +228,7 @@ function readItem(value: unknown): DesignBoardItem | null {
     w: clamp(w, minSize, DESIGN_BOARD_MAX_SIZE),
     h: clamp(h, minSize, DESIGN_BOARD_MAX_SIZE),
     ...(groupId ? { groupId } : {}),
+    ...(page ? { page } : {}),
   };
   if (value.type === 'screen') {
     const file = nonEmptyString(value.file);
@@ -219,14 +239,21 @@ function readItem(value: unknown): DesignBoardItem | null {
   }
   if (value.type === 'note') {
     const color = DESIGN_BOARD_NOTE_COLORS.find((candidate) => candidate === value.color) ?? 'yellow';
-    return { type: 'note', ...base, text: typeof value.text === 'string' ? value.text : '', color };
+    const textSize = finite(value.textSize);
+    return {
+      type: 'note',
+      ...base,
+      text: typeof value.text === 'string' ? value.text : '',
+      color,
+      ...(textSize !== null && textSize !== DESIGN_BOARD_NOTE_TEXT_SIZE ? { textSize: clamp(textSize, ...TEXT_SIZE_RANGE) } : {}),
+    };
   }
   const shape = DESIGN_BOARD_SHAPES.find((candidate) => candidate === value.shape);
   if (value.type === 'shape' && shape) {
     const color = DESIGN_BOARD_SHAPE_COLORS.find((candidate) => candidate === value.color) ?? 'none';
     const text = typeof value.text === 'string' && shape !== 'line' ? value.text : '';
     const textSize = clamp(finite(value.textSize) ?? DESIGN_BOARD_TEXT_SIZE, ...TEXT_SIZE_RANGE);
-    return { type: 'shape', ...base, shape, color, text, textSize, ...(shape === 'line' && value.rising === true ? { rising: true } : {}) };
+    return { type: 'shape', ...base, shape, color, text, textSize, ...(value.bold === true && shape !== 'line' ? { bold: true } : {}), ...(shape === 'line' && value.rising === true ? { rising: true } : {}) };
   }
   return null;
 }
@@ -267,6 +294,16 @@ export function parseDesignBoard(value: unknown): { board: DesignBoardDocument; 
     items.push(item);
   }
 
+  const pages: DesignBoardPage[] = [];
+  for (const raw of Array.isArray(value.pages) ? value.pages : []) {
+    const id = isRecord(raw) ? nonEmptyString(raw.id) : null;
+    if (!isRecord(raw) || !id || pages.some((page) => page.id === id)) {
+      skipped += 1;
+      continue;
+    }
+    pages.push({ id, name: typeof raw.name === 'string' ? raw.name : '' });
+  }
+
   const groups: DesignBoardGroup[] = [];
   for (const raw of Array.isArray(value.groups) ? value.groups : []) {
     const id = isRecord(raw) ? nonEmptyString(raw.id) : null;
@@ -297,6 +334,7 @@ export function parseDesignBoard(value: unknown): { board: DesignBoardDocument; 
       schema: DESIGN_BOARD_SCHEMA,
       autoAdd: value.autoAdd !== false,
       hiddenFiles,
+      pages,
       items,
       groups,
       connectors,
@@ -320,16 +358,25 @@ export function normalizeDesignBoard(board: DesignBoardDocument): DesignBoardDoc
   return parseDesignBoard(board).board;
 }
 
-/** Drop references whose target is gone: arrows, memberships, empty groups. */
+/** Drop references whose target is gone or on another page. */
 function pruneDesignBoard(board: DesignBoardDocument): DesignBoardDocument {
   const itemIds = new Set(board.items.map((item) => item.id));
   const groupIds = new Set(board.groups.map((group) => group.id));
   const onBoard = new Set(board.items.flatMap((item) => (item.type === 'screen' ? [item.file] : [])));
+  const pageIds = new Set(board.pages.map((page) => page.id));
+  const groupPages = new Map<string, string | undefined>();
   const items = board.items.map((item) => {
-    if (!item.groupId || groupIds.has(item.groupId)) return item;
-    const { groupId: _groupId, ...rest } = item;
-    return rest as DesignBoardItem;
+    const { groupId, page: _page, ...rest } = item;
+    // Whoever does not know about pages adds to the first one.
+    const page = item.page && pageIds.has(item.page) ? item.page : board.pages[0]?.id;
+    let inGroup = groupId !== undefined && groupIds.has(groupId);
+    if (inGroup) {
+      if (!groupPages.has(groupId!)) groupPages.set(groupId!, page);
+      inGroup = groupPages.get(groupId!) === page;
+    }
+    return { ...rest, ...(inGroup ? { groupId } : {}), ...(page ? { page } : {}) } as DesignBoardItem;
   });
+  const pageOf = new Map(items.map((item) => [item.id, item.page]));
   const usedGroups = new Set(items.flatMap((item) => (item.groupId ? [item.groupId] : [])));
   return {
     ...board,
@@ -339,7 +386,8 @@ function pruneDesignBoard(board: DesignBoardDocument): DesignBoardDocument {
     connectors: board.connectors.filter(
       (connector) => connector.from !== connector.to
         && itemIds.has(connector.from)
-        && itemIds.has(connector.to),
+        && itemIds.has(connector.to)
+        && pageOf.get(connector.from) === pageOf.get(connector.to),
     ),
   };
 }
@@ -406,7 +454,8 @@ export function freeDesignBoardSpot(
 ): { x: number; y: number } {
   const spot = { ...start };
   for (;;) {
-    const hit = items.find((item) => overlaps(spot, item));
+    // Drawn shapes frame and underline pages; only words must stay readable.
+    const hit = items.find((item) => (item.type !== 'shape' || item.shape === 'text') && overlaps(spot, item));
     if (!hit) return { x: spot.x, y: spot.y };
     spot.x = hit.x + hit.w + SCREEN_GAP;
   }
@@ -415,13 +464,19 @@ export function freeDesignBoardSpot(
 export function addDesignBoardScreen(
   board: DesignBoardDocument,
   file: string,
-  overrides: Partial<Pick<DesignBoardScreen, 'x' | 'y' | 'w' | 'h' | 'frame' | 'title'>> = {},
+  overrides: Partial<Pick<DesignBoardScreen, 'x' | 'y' | 'w' | 'h' | 'frame' | 'title' | 'page'>> = {},
 ): DesignBoardDocument {
   if (!isSafeProjectPagePath(file)) throw new DesignBoardParseError(`not a project page: ${file}`);
   if (board.items.some((item) => item.type === 'screen' && item.file === file)) return board;
-  const screens = board.items.filter(isDesignBoardScreen);
+  const everyScreen = board.items.filter(isDesignBoardScreen);
   const variantSource = designBoardVariantSource(file);
-  const source = variantSource ? screens.find((screen) => screen.file === variantSource) : undefined;
+  const source = variantSource ? everyScreen.find((screen) => screen.file === variantSource) : undefined;
+  const page = overrides.page
+    ?? (source ?? everyScreen.filter((screen) => parentDir(screen.file) === parentDir(file)).at(-1))?.page
+    ?? board.pages[0]?.id;
+  // Everything about where it goes concerns its own page only.
+  const items = board.items.filter((item) => item.page === page);
+  const screens = items.filter(isDesignBoardScreen);
   // A page looks like its neighbours more often than like a global default.
   const sibling = source
     ?? screens.filter((screen) => parentDir(screen.file) === parentDir(file)).at(-1);
@@ -432,17 +487,17 @@ export function addDesignBoardScreen(
   const h = overrides.h ?? like.h;
 
   let spot = { x: 0, y: 0 };
-  if (source) {
+  if (source && source.page === page) {
     // Variants line up under the page they came from.
-    spot = freeDesignBoardSpot(board.items, { x: source.x, y: source.y + source.h + ROW_GAP, w, h });
-  } else if (board.items.length > 0) {
-    const lastRowY = Math.max(...(screens.length > 0 ? screens : board.items).map((item) => item.y));
+    spot = freeDesignBoardSpot(items, { x: source.x, y: source.y + source.h + ROW_GAP, w, h });
+  } else if (items.length > 0) {
+    const lastRowY = Math.max(...(screens.length > 0 ? screens : items).map((item) => item.y));
     const lastRow = screens.filter((item) => item.y === lastRowY);
     spot = lastRow.length > 0 && lastRow.length < SCREENS_PER_ROW
-      ? freeDesignBoardSpot(board.items, { x: Math.min(...lastRow.map((item) => item.x)), y: lastRowY, w, h })
+      ? freeDesignBoardSpot(items, { x: Math.min(...lastRow.map((item) => item.x)), y: lastRowY, w, h })
       : {
-          x: Math.min(...board.items.map((item) => item.x)),
-          y: Math.max(...board.items.map((item) => item.y + item.h)) + ROW_GAP,
+          x: Math.min(...items.map((item) => item.x)),
+          y: Math.max(...items.map((item) => item.y + item.h)) + ROW_GAP,
         };
   }
   const screen: DesignBoardScreen = {
@@ -455,6 +510,7 @@ export function addDesignBoardScreen(
     file,
     ...(overrides.title ? { title: overrides.title } : {}),
     frame,
+    ...(page ? { page } : {}),
   };
   return normalizeDesignBoard({
     ...board,
@@ -495,6 +551,55 @@ export function removeDesignBoardItems(
     hiddenFiles: [...board.hiddenFiles, ...removedFiles],
     items: board.items.filter((item) => !ids.has(item.id)),
     connectors: board.connectors.filter((connector) => !ids.has(connector.id)),
+  });
+}
+
+/** One page of the board, as a board of its own. */
+export function designBoardPageView(board: DesignBoardDocument, pageId: string | undefined): DesignBoardDocument {
+  if (board.pages.length === 0) return board;
+  const page = board.pages.find((entry) => entry.id === pageId) ?? board.pages[0]!;
+  const items = board.items.filter((item) => item.page === page.id);
+  const [ids, groups] = [new Set(items.map((item) => item.id)), new Set(items.map((item) => item.groupId))];
+  return {
+    ...board,
+    items,
+    groups: board.groups.filter((group) => groups.has(group.id)),
+    connectors: board.connectors.filter((connector) => ids.has(connector.from) && ids.has(connector.to)),
+  };
+}
+
+/**
+ * Add a page at the end. What the board held before its first page was added
+ * becomes a page too, called `firstName`.
+ */
+export function addDesignBoardPage(board: DesignBoardDocument, page: DesignBoardPage, firstName: string): DesignBoardDocument {
+  return normalizeDesignBoard({
+    ...board,
+    pages: [...(board.pages.length > 0 ? board.pages : [{ id: FIRST_PAGE_ID, name: firstName }]), page],
+  });
+}
+
+/** Two people adding a second page at once must mean the same first one. */
+const FIRST_PAGE_ID = 'page-1';
+
+/** Remove a page with what is on it. The files stay in the project. */
+export function removeDesignBoardPage(board: DesignBoardDocument, pageId: string): DesignBoardDocument {
+  if (board.pages.length < 2 || !board.pages.some((page) => page.id === pageId)) return board;
+  const gone = new Set(board.items.filter((item) => item.page === pageId).map((item) => item.id));
+  const rest = removeDesignBoardItems(board, gone);
+  return normalizeDesignBoard({ ...rest, pages: rest.pages.filter((page) => page.id !== pageId) });
+}
+
+export function moveToDesignBoardPage(board: DesignBoardDocument, ids: ReadonlySet<string>, pageId: string): DesignBoardDocument {
+  // A group moves whole or stays: whoever leaves it alone leaves the group.
+  const staying = new Set(board.items.flatMap((item) => (item.groupId && !ids.has(item.id) ? [item.groupId] : [])));
+  return normalizeDesignBoard({
+    ...board,
+    items: board.items.map((item) => {
+      if (!ids.has(item.id)) return item;
+      const { groupId, ...rest } = item;
+      return { ...rest, ...(groupId && !staying.has(groupId) ? { groupId } : {}), page: pageId } as DesignBoardItem;
+    }),
   });
 }
 
@@ -552,8 +657,14 @@ function mergeEntities<T extends { id: string }>(
     mine.filter((entry) => b.has(entry.id)).map((entry) => entry.id),
     base.filter((entry) => m.has(entry.id)).map((entry) => entry.id),
   );
-  const ids = new Set((reordered ? [mine, theirs] : [theirs, mine]).flat().map((entry) => entry.id));
-  return [...ids].flatMap((id) => mergeEntity(b.get(id), m.get(id), t.get(id)) ?? []);
+  const [leading, other] = (reordered ? [mine, theirs] : [theirs, mine]).map((list) => list.map((entry) => entry.id)) as [string[], string[]];
+  const ids = [...leading];
+  // What only the other side has goes where it stood there, so taking back a
+  // delete does not move the thing to the end.
+  other.forEach((id, index) => {
+    if (!ids.includes(id)) ids.splice(index === 0 ? 0 : ids.indexOf(other[index - 1]!) + 1, 0, id);
+  });
+  return ids.flatMap((id) => mergeEntity(b.get(id), m.get(id), t.get(id)) ?? []);
 }
 
 /**
@@ -578,6 +689,7 @@ export function mergeDesignBoards(
     schema: DESIGN_BOARD_SCHEMA,
     autoAdd: m.autoAdd === b.autoAdd ? t.autoAdd : m.autoAdd,
     hiddenFiles: [...hidden],
+    pages: mergeEntities(b.pages, m.pages, t.pages),
     items: mergeEntities(b.items, m.items, t.items),
     groups: mergeEntities(b.groups, m.groups, t.groups),
     connectors: mergeEntities(b.connectors, m.connectors, t.connectors),
