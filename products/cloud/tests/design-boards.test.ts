@@ -127,6 +127,26 @@ test('an agent reads what arrows connect', async () => {
   } finally { await close(); }
 });
 
+test('an agent changes part of a file, all edits or none', async () => {
+  const { dir, service, project, close } = await studio();
+  try {
+    const written = await service.write(project.id, {
+      requestId: 'req-agent-files', expectedRevision: project.revision,
+      files: [{ path: 'brief.md', content: '# Calm' }, { path: 'index.html', content: '<h1>One</h1><p>One more</p>' }],
+    });
+    const replace = (edits: unknown, expectedRevision = written.project.revision) => dispatchDesignTool(
+      'motion_design_edit', { action: 'replace', projectId: project.id, expectedRevision, edits }, dir, '',
+    );
+    await assert.rejects(replace([{ path: 'index.html', oldText: 'One', newText: 'Two' }]), /more than once/);
+    await assert.rejects(replace([{ path: 'brief.md', oldText: 'Calm', newText: 'Loud' }, { path: 'index.html', oldText: 'Nope', newText: 'Two' }]), /was not found/);
+    await assert.rejects(replace([{ path: 'index.html', oldText: '<h1>One', newText: 'x' }], project.revision), /revision/);
+    assert.equal((await service.get(project.id)).revision, written.project.revision);
+    await replace([{ path: 'index.html', oldText: '<h1>One', newText: '<h1>Two' }, { path: 'brief.md', oldText: 'Calm', newText: 'Loud' }]);
+    assert.match((await service.readFile(project.id, 'index.html')).content, /<h1>Two<\/h1><p>One more/);
+    assert.match((await service.readFile(project.id, 'brief.md')).content, /Loud/);
+  } finally { await close(); }
+});
+
 test('a Claude Design canvas is imported as a board', async () => {
   const { dir, service, close } = await studio();
   try {

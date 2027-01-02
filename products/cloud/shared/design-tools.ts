@@ -110,9 +110,9 @@ export const designTools = [
   {
     name: 'openmotion_design_edit',
     title: 'OpenMotion · Design Edit',
-    description: 'Read and edit files in an HTML Design Studio project with revision protection and version history. Always read the project first (openmotion_design_project action=get) to obtain current expectedRevision. Every action=write atomically persists files and creates a new immutable vN version snapshot. action=restore_version makes the selected version current and preserves every saved version. It returns changed=false when the target is already current and its files and entry point match. action=import_asset copies a pinned workspace asset version (assetId+versionId from openmotion_assets_use) into the project as a binary file and returns its project-relative path for use in HTML; requires expectedRevision; creates a new version.',
+    description: 'Read and edit files in an HTML Design Studio project with revision protection and version history. Always read the project first (openmotion_design_project action=get) to obtain current expectedRevision. Every action=write atomically persists files and creates a new immutable vN version snapshot. action=replace changes parts of existing files the same way without sending them whole. action=restore_version makes the selected version current and preserves every saved version. It returns changed=false when the target is already current and its files and entry point match. action=import_asset copies a pinned workspace asset version (assetId+versionId from openmotion_assets_use) into the project as a binary file and returns its project-relative path for use in HTML; requires expectedRevision; creates a new version.',
     inputSchema: obj({
-      action: { enum: ['read_file', 'write', 'list_versions', 'restore_version', 'import_asset'] },
+      action: { enum: ['read_file', 'write', 'replace', 'list_versions', 'restore_version', 'import_asset'] },
       projectId: uuid,
       requestId: id,
       expectedRevision: revision,
@@ -125,6 +125,11 @@ export const designTools = [
         items: obj({ path: relPath, content: { type: 'string' } }, ['path', 'content']),
       },
       deletes: { type: 'array', maxItems: 100, items: relPath },
+      edits: {
+        type: 'array', minItems: 1, maxItems: 100,
+        description: 'For action=replace: each oldText must occur exactly once in its file.',
+        items: obj({ path: relPath, oldText: { type: 'string', minLength: 1 }, newText: { type: 'string' } }, ['path', 'oldText', 'newText']),
+      },
       entry: relPath,
       summary: { type: 'string', maxLength: 300 },
       prompt: { type: 'string', maxLength: 4000 },

@@ -2309,6 +2309,33 @@ export class DesignProjects {
     }));
   }
 
+  /** Changes parts of text files. Every `oldText` must stand in its file exactly once, or nothing is written. */
+  async replaceText(id: string, input: {
+    requestId: string; expectedRevision: string; edits?: { path: string; oldText: string; newText: string }[]; summary?: string; prompt?: string;
+  }, origin = '') {
+    if (!Array.isArray(input.edits) || !input.edits.length) throw new DesignError('INVALID_ARGUMENT', 'Provide at least one edit');
+    const contents = new Map<string, string>();
+    for (const [index, edit] of input.edits.entries()) {
+      const safe = cleanDesignPath(edit?.path);
+      if (!isTextFile(safe)) throw new DesignError('INVALID_ARGUMENT', `Only text files can be edited: ${safe}`);
+      if (typeof edit.oldText !== 'string' || !edit.oldText || typeof edit.newText !== 'string') {
+        throw new DesignError('INVALID_ARGUMENT', `Edit ${index + 1} needs oldText and newText`);
+      }
+      const content = contents.get(safe) ?? (await this.readRawFile(id, safe)).body.toString('utf8');
+      const at = content.indexOf(edit.oldText);
+      if (at < 0) throw new DesignError('INVALID_ARGUMENT', `Edit ${index + 1}: oldText was not found in ${safe}`);
+      if (content.indexOf(edit.oldText, at + 1) >= 0) {
+        throw new DesignError('INVALID_ARGUMENT', `Edit ${index + 1}: oldText stands in ${safe} more than once; include more of the text around it`);
+      }
+      contents.set(safe, content.slice(0, at) + edit.newText + content.slice(at + edit.oldText.length));
+    }
+    // `write` checks the revision again under the lock, so a file that changed since it was read is not overwritten.
+    return this.write(id, {
+      requestId: input.requestId, expectedRevision: input.expectedRevision,
+      files: [...contents].map(([path, content]) => ({ path, content })), summary: input.summary, prompt: input.prompt, source: 'agent',
+    }, origin);
+  }
+
   /**
    * Apply a catalog Design System (`DESIGN.md` + `tokens.css`) directly to an existing Design project
    * (on local disk or Cloud Shelf) without passing raw CSS/markdown bytes through LLM context.
@@ -5122,6 +5149,12 @@ export async function dispatchDesignTool(
           expectedRevision: args.expectedRevision,
           files: args.files, deletes: args.deletes, entry: args.entry,
           summary: args.summary, prompt: args.prompt, source: 'agent',
+        }, origin);
+      }
+      case 'replace': {
+        if (!args.expectedRevision) throw new DesignError('INVALID_ARGUMENT', 'expectedRevision is required');
+        return service.replaceText(args.projectId, {
+          requestId: args.requestId || randomUUID(), expectedRevision: args.expectedRevision, edits: args.edits, summary: args.summary, prompt: args.prompt,
         }, origin);
       }
       case 'list_versions': return service.listVersions(args.projectId, { cursor: args.cursor });
