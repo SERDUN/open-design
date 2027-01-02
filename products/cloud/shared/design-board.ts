@@ -72,6 +72,8 @@ export interface DesignBoardScreen extends DesignBoardItemBase {
   file: string;
   title?: string;
   frame: DesignBoardFrame;
+  /** The page was asked for and its file is not there yet. */
+  awaited?: true;
 }
 
 /** A document or a sketch of the project, shown as it is now. */
@@ -274,7 +276,7 @@ function readItem(value: unknown): DesignBoardItem | null {
     if (!file || !isSafeProjectPagePath(file)) return null;
     const title = nonEmptyString(value.title);
     const frame = DESIGN_BOARD_FRAMES.find((candidate) => candidate === value.frame) ?? 'none';
-    return { type: 'screen', ...base, file, ...(title ? { title } : {}), frame };
+    return { type: 'screen', ...base, file, ...(title ? { title } : {}), frame, ...(value.awaited === true ? { awaited: true } : {}) };
   }
   if (value.type === 'file') {
     const file = nonEmptyString(value.file);
@@ -532,7 +534,7 @@ export function freeDesignBoardSpot(
 export function addDesignBoardScreen(
   board: DesignBoardDocument,
   file: string,
-  overrides: Partial<Pick<DesignBoardScreen, 'x' | 'y' | 'w' | 'h' | 'frame' | 'title' | 'page'>> = {},
+  overrides: Partial<Pick<DesignBoardScreen, 'x' | 'y' | 'w' | 'h' | 'frame' | 'title' | 'page' | 'awaited'>> = {},
 ): DesignBoardDocument {
   if (!isSafeProjectPagePath(file)) throw new DesignBoardParseError(`not a project page: ${file}`);
   if (board.items.some((item) => item.type === 'screen' && item.file === file)) return board;
@@ -578,6 +580,7 @@ export function addDesignBoardScreen(
     file,
     ...(overrides.title ? { title: overrides.title } : {}),
     frame,
+    ...(overrides.awaited ? { awaited: true } : {}),
     ...(page ? { page } : {}),
   };
   return normalizeDesignBoard({
@@ -623,13 +626,55 @@ export function addDesignBoardFileCard(
 }
 
 /**
- * Bring pages that appeared in the project onto the board. Returns the same
- * reference when there is nothing to add.
+ * Keep a place for a page that is being made from `sources`, beside or below
+ * the first of them, whichever is nearer, with an arrow from each.
+ */
+export function awaitDesignBoardScreen(
+  board: DesignBoardDocument,
+  file: string,
+  sources: readonly DesignBoardItem[],
+): DesignBoardDocument {
+  const [source] = sources;
+  if (!source) return board;
+  const next = addDesignBoardScreen(board, file, { awaited: true, ...(source.page ? { page: source.page } : {}) });
+  const screen = next.items.at(-1);
+  if (next === board || screen?.type !== 'screen') return board;
+  const items = board.items.filter((item) => item.page === source.page);
+  const start = { x: source.x + source.w + SCREEN_GAP, y: source.y, w: screen.w, h: screen.h };
+  // Nothing closer than this to its neighbours, titles and device frames included.
+  const roomy = items.map((item) => ({ ...item, x: item.x - FILE_CARD_GAP, y: item.y - FILE_CARD_GAP, w: item.w + FILE_CARD_GAP * 2, h: item.h + FILE_CARD_GAP * 2 }));
+  const beside = freeDesignBoardSpot(roomy, start);
+  const below = { ...start };
+  for (let hit; (hit = roomy.find((item) => overlaps(below, item)));) below.y = hit.y + hit.h;
+  const spot = beside.x - start.x <= below.y - start.y ? beside : { x: below.x, y: below.y };
+  return normalizeDesignBoard({
+    ...next,
+    items: next.items.map((item) => (item === screen ? { ...screen, ...spot } : item)),
+    connectors: [
+      ...next.connectors,
+      ...sources.map((from) => ({ id: `connector-${from.id}-${screen.id}`, from: from.id, to: screen.id })),
+    ],
+  });
+}
+
+/**
+ * Bring pages that appeared in the project onto the board, and into the places
+ * kept for them. Returns the same reference when nothing changes.
  */
 export function addNewDesignBoardScreens(
   board: DesignBoardDocument,
   projectPages: readonly string[],
 ): DesignBoardDocument {
+  if (board.items.some((item) => item.type === 'screen' && item.awaited && projectPages.includes(item.file))) {
+    board = normalizeDesignBoard({
+      ...board,
+      items: board.items.map((item) => {
+        if (item.type !== 'screen' || !projectPages.includes(item.file)) return item;
+        const { awaited: _awaited, ...rest } = item;
+        return rest;
+      }),
+    });
+  }
   if (!board.autoAdd) return board;
   const known = new Set([
     ...board.hiddenFiles,
@@ -647,7 +692,8 @@ export function removeDesignBoardItems(
   ids: ReadonlySet<string>,
 ): DesignBoardDocument {
   const removedFiles = board.items.flatMap((item) => (
-    item.type === 'screen' && ids.has(item.id) ? [item.file] : []
+    // A page that never came is not one the person took off.
+    item.type === 'screen' && !item.awaited && ids.has(item.id) ? [item.file] : []
   ));
   return normalizeDesignBoard({
     ...board,
