@@ -28,3 +28,7 @@ and refuses them.
 - **At most 12 pages run at once.** On a larger board the rest are shown as pictures.
 - **Tasks for the Agent** go to the chat when the editor is open in one, otherwise
   they are copied as a brief to paste.
+- **Editing a page.** A double-click opens the page's elements in place, with layers
+  and a properties panel. An element is saved when another one is selected or the
+  page is closed; each save is one version and one undo step. If the file changed
+  meanwhile, the stored version wins and the page is reloaded with a notice.

@@ -116,9 +116,145 @@
   background: var(--motion-hover);
 }
 
+.workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.sidebar {
+  flex: none;
+  width: 330px;
+  min-height: 0;
+  border-inline-start: 1px solid var(--motion-border-subtle);
+  background: var(--motion-panel);
+}
+
+.editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.editorHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--od-space-8);
+  padding: var(--od-space-8) var(--od-space-12);
+  border-bottom: 1px solid var(--motion-border-subtle);
+  font-size: var(--od-text-md);
+}
+
+.editorHead strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layers {
+  flex: 0 1 32%;
+  min-height: 90px;
+  overflow: auto;
+  padding: var(--od-space-4) 0;
+  border-bottom: 1px solid var(--motion-border-subtle);
+}
+
+.layer {
+  display: block;
+  width: 100%;
+  height: 26px;
+  min-height: 0;
+  padding-block: 0;
+  padding-inline-end: var(--od-space-10);
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--motion-text);
+  font-size: var(--od-text-sm);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer:hover:not(:disabled) {
+  background: var(--motion-inset);
+}
+
+.layer[aria-selected='true'] {
+  background: var(--motion-tree-selected-bg);
+  color: var(--motion-strong);
+}
+
+.layer:disabled {
+  color: var(--motion-dim);
+}
+
+.elementActions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--od-space-4);
+  padding: var(--od-space-6) var(--od-space-10);
+  border-bottom: 1px solid var(--motion-border-subtle);
+}
+
+.contrastGood,
+.contrastPoor {
+  padding: var(--od-space-2) var(--od-space-8);
+  border-radius: var(--motion-radius-pill);
+  background: var(--motion-tree-selected-bg);
+  color: var(--motion-link);
+  font-size: var(--od-text-xs);
+}
+
+.contrastPoor {
+  background: var(--motion-danger-soft);
+  color: var(--motion-danger);
+}
+
+/* The shared properties panel, docked: the sidebar is its frame. */
+.properties {
+  display: flex;
+  flex: 1 1 60%;
+  min-height: 0;
+}
+
+.properties > aside {
+  flex: 1;
+  min-width: 0;
+}
+
+.properties > aside > section {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Long labels in some languages do not fit next to the history buttons. */
+.properties :global(.manual-edit-footer-actions) {
+  flex-wrap: wrap;
+  gap: var(--od-space-6);
+}
+
+.unsaved {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--motion-link);
+}
+
 .surface {
   position: relative;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   outline: none;

@@ -17,6 +17,7 @@ export interface BoardProjects {
   readRawFile(id: string, path: string): Promise<{ body: Buffer }>;
   /** Writes one file without a version. `next` sees what is stored now, under the project lock. */
   saveLayout(id: string, path: string, next: (stored: Buffer | null) => Buffer): Promise<void>;
+  importBinaryFile(id: string, input: { requestId: string; expectedRevision: string; sourcePath: string; bytes: Buffer; name: string; source: 'manual' }): Promise<{ path: string }>;
 }
 
 export class BoardError extends Error {
@@ -31,6 +32,7 @@ export class BoardError extends Error {
 }
 
 const MAX_BOARD_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
 export function designBoardRevision(content: Buffer | string): string {
   return createHash('sha256').update(content).digest('hex').slice(0, 32);
@@ -51,6 +53,17 @@ function parsed<T>(read: () => T): T {
     if (error instanceof DesignBoardParseError) throw new BoardError(400, 'INVALID_ARGUMENT', error.message);
     throw error;
   }
+}
+
+async function readBytes(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > limit) throw new BoardError(400, 'INVALID_ARGUMENT', 'The picture is too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 /** Answers the board routes of a project; null leaves the request to the other design routes. */
@@ -88,6 +101,15 @@ export async function designBoardRequest(
       return content;
     });
     return { path, board, revision: designBoardRevision(content) } satisfies SaveDesignBoardResponse;
+  }
+  if (action === 'board/image' && req.method === 'POST') {
+    const name = query.get('name') ?? '';
+    const bytes = await readBytes(req, MAX_IMAGE_BYTES);
+    const { path } = await projects.importBinaryFile(id, {
+      requestId: query.get('requestId') ?? '', expectedRevision: query.get('revision') ?? '',
+      sourcePath: name, name: name.replace(/\.[^.]+$/, ''), bytes, source: 'manual',
+    });
+    return { path };
   }
   return null;
 }

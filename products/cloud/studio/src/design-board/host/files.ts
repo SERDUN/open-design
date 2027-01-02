@@ -1,5 +1,6 @@
+import { cleanBoardAssetName } from '../../../../shared/design-board-files';
 import { designRoutes, type DesignFile, type DesignProjectDetail } from '../../../../shared/design-project';
-import { DesignApiError, designClient } from '../../design/designClient';
+import { DesignApiError, designClient, makeRequestId } from '../../design/designClient';
 
 /** A project file as the board sees it. */
 export interface ProjectFile {
@@ -33,6 +34,15 @@ export async function fetchProjectFileText(projectId: string, file: string): Pro
   }
 }
 
+/** Where a page's own relative addresses lead from. */
+export function projectBaseHref(projectId: string, file: string): string {
+  return new URL('.', new URL(projectRawUrl(projectId, file), window.location.href)).href;
+}
+
+export function projectImageUrl(projectId: string, page: string, src: string): string {
+  return new URL(src, projectBaseHref(projectId, page)).href;
+}
+
 const MAX_ATTEMPTS = 4;
 
 /**
@@ -58,6 +68,22 @@ export async function writeProjectTextFile(projectId: string, name: string, cont
       summary: summary ?? name,
     }));
     return { name };
+  } catch {
+    return null;
+  }
+}
+
+/** Put a picture into the project. Resolves with the path it was stored under. */
+export async function uploadProjectImage(projectId: string, image: File): Promise<string | null> {
+  try {
+    const { path } = await onCurrentRevision(projectId, async revision => {
+      const query = new URLSearchParams({ name: cleanBoardAssetName(image.name), revision, requestId: makeRequestId('board-image') });
+      const response = await fetch(`${designRoutes.boardImage(projectId)}?${query}`, { method: 'POST', body: image });
+      const body = await response.json().catch(() => null) as { path?: string; error?: { code?: string; message?: string } } | null;
+      if (!response.ok || !body?.path) throw new DesignApiError(body?.error?.code ?? 'REQUEST_FAILED', body?.error?.message ?? '', response.status);
+      return { path: body.path };
+    });
+    return path;
   } catch {
     return null;
   }
