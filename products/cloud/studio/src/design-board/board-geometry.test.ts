@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addNewDesignBoardScreens, emptyDesignBoard, type DesignBoardScreen } from '../../../shared/design-board';
-import {
+import { isDesignBoardPath, addNewDesignBoardScreens, emptyDesignBoard, type DesignBoardScreen } from '../../../shared/design-board';
+import { arrowSide, drawnPath, scalePath,
   drawnBox,
   alignItems,
   chooseLiveScreens,
@@ -101,5 +101,21 @@ describe('drawing', () => {
     expect(drawnBox('line', { x: 0, y: 50 }, { x: 80, y: 0 }, false).rising).toBe(true);
     expect(drawnBox('line', { x: 80, y: 50 }, { x: 0, y: 0 }, false).rising).toBe(false);
     expect(drawnBox('line', { x: 0, y: 0 }, { x: 100, y: 8 }, true)).toMatchObject({ h: 0, rising: false });
+  });
+
+  it('puts the arrow head where the pointer let go', () => {
+    const side = (from: { x: number; y: number }, to: { x: number; y: number }) => arrowSide(drawnBox('line', from, to, false), to);
+    expect(side({ x: 0, y: 0 }, { x: 80, y: 50 })).toBe('end');
+    expect(side({ x: 80, y: 50 }, { x: 0, y: 0 })).toBe('start');
+    expect(side({ x: 80, y: 0 }, { x: 0, y: 50 })).toBe('start');
+    expect(side({ x: 5, y: 0 }, { x: 5, y: 60 })).toBe(drawnBox('line', { x: 5, y: 0 }, { x: 5, y: 60 }, false).rising ? 'start' : 'end');
+  });
+
+  it('keeps a freehand line in thousandths of its box', () => {
+    const drawn = drawnPath([{ x: 10, y: 20 }, { x: 10.1, y: 20 }, { x: 60, y: 70 }, { x: 110, y: 20 }], 1);
+    expect(drawn).toEqual({ x: 10, y: 20, w: 100, h: 50, path: 'M 0 0 L 500 1000 L 1000 0' });
+    expect(isDesignBoardPath(drawn.path)).toBe(true);
+    expect(scalePath(drawn.path, 200, 10)).toBe('M 0 0 L 100 10 L 200 0');
+    expect(isDesignBoardPath(drawnPath([{ x: 1, y: 1 }], 1).path)).toBe(true);
   });
 });

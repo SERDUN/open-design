@@ -62,10 +62,13 @@ export function rectFromPoints(a: Point, b: Point): Rect {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
 }
 
+/** What a drag from corner to corner makes. */
+export type DrawnShapeKind = Exclude<DesignBoardShapeKind, 'path'>;
+
 export interface DrawnBox extends Rect { rising: boolean }
 
 /** Size a click leaves, where a drag would have said it. */
-const CLICK_SIZE: Record<DesignBoardShapeKind, { w: number; h: number }> = {
+const CLICK_SIZE: Record<DrawnShapeKind, { w: number; h: number }> = {
   rectangle: { w: 240, h: 160 },
   ellipse: { w: 160, h: 160 },
   line: { w: 240, h: 0 },
@@ -74,7 +77,7 @@ const CLICK_SIZE: Record<DesignBoardShapeKind, { w: number; h: number }> = {
 const MIN_DRAG = 4;
 
 /** The box a stroke makes. `even` (Shift) keeps it square, or a line on 45° steps. */
-export function drawnBox(kind: DesignBoardShapeKind, start: Point, end: Point, even: boolean): DrawnBox {
+export function drawnBox(kind: DrawnShapeKind, start: Point, end: Point, even: boolean): DrawnBox {
   let [dx, dy] = [end.x - start.x, end.y - start.y];
   if (Math.hypot(dx, dy) < MIN_DRAG) {
     return { x: Math.round(start.x), y: Math.round(start.y), ...CLICK_SIZE[kind], rising: false };
@@ -324,5 +327,62 @@ export function snapMove(
       ...(x.at === null ? [] : [{ axis: 'x' as const, at: x.at }]),
       ...(y.at === null ? [] : [{ axis: 'y' as const, at: y.at }]),
     ],
+  };
+}
+
+const LINE_HEAD = 18;
+
+/** Where a line runs inside its box. */
+export function lineEnds(w: number, h: number, rising: boolean): { start: Point; end: Point } {
+  return { start: { x: 0, y: rising ? h : 0 }, end: { x: w, y: rising ? 0 : h } };
+}
+
+/** The end of a drawn line that is nearest to where the pointer let go. */
+export function arrowSide(box: DrawnBox, tip: Point): 'start' | 'end' {
+  const { start, end } = lineEnds(box.w, box.h, box.rising);
+  const away = (point: Point) => Math.hypot(box.x + point.x - tip.x, box.y + point.y - tip.y);
+  return away(start) < away(end) ? 'start' : 'end';
+}
+
+/** SVG path of an open arrow head at `tip`. */
+export function arrowHead(from: Point, tip: Point): string {
+  const angle = Math.atan2(tip.y - from.y, tip.x - from.x);
+  const size = Math.min(LINE_HEAD, Math.hypot(tip.x - from.x, tip.y - from.y) / 2);
+  const [a, b] = [-1, 1].map((side) => {
+    const x = tip.x - size * Math.cos(angle + side * 0.5);
+    const y = tip.y - size * Math.sin(angle + side * 0.5);
+    return `${Math.round(x * 100) / 100} ${Math.round(y * 100) / 100}`;
+  });
+  return `M ${a} L ${tip.x} ${tip.y} L ${b}`;
+}
+
+const PATH_UNITS = 1000;
+
+/** A stored path, in thousandths of its box, at the size of that box. */
+export function scalePath(path: string, w: number, h: number): string {
+  let index = 0;
+  return path.replace(/\d+(?:\.\d+)?/g, (value) => {
+    const side = index % 2 === 0 ? w : h;
+    index += 1;
+    return String(Math.round((Number(value) / PATH_UNITS) * side * 100) / 100);
+  });
+}
+
+/** Freehand points as a box and a path, without the points that add nothing at `step`. */
+export function drawnPath(points: readonly Point[], step: number): Rect & { path: string } {
+  const kept = points.filter((point, index) => {
+    if (index === 0 || index === points.length - 1) return true;
+    return Math.hypot(point.x - points[index - 1]!.x, point.y - points[index - 1]!.y) >= step;
+  });
+  if (kept.length < 2) kept.push({ x: kept[0]!.x + 1, y: kept[0]!.y + 1 });
+  const [xs, ys] = [kept.map((point) => point.x), kept.map((point) => point.y)];
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  const [w, h] = [Math.max(1, Math.max(...xs) - x), Math.max(1, Math.max(...ys) - y)];
+  const place = (point: Point) => (
+    `${Math.round(((point.x - x) / w) * PATH_UNITS)} ${Math.round(((point.y - y) / h) * PATH_UNITS)}`
+  );
+  return {
+    x: Math.round(x), y: Math.round(y), w: Math.max(1, Math.round(w)), h: Math.max(1, Math.round(h)),
+    path: kept.map((point, index) => `${index === 0 ? 'M' : 'L'} ${place(point)}`).join(' '),
   };
 }

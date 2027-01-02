@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from 'open-design-ui/button';
-import type { DesignBoardShapeKind } from '../../../shared/design-board';
+
 import {
   applyManualEditPatch,
   duplicateManualEditElements,
@@ -48,7 +48,7 @@ import { randomUUID } from './host/uuid';
 import { Icon } from './host/Icon';
 import { ManualEditPanel, emptyManualEditDraft, type ManualEditDraft } from './edit/ManualEditPanel';
 import { ShapeDrawing } from './BoardShapeView';
-import { drawnBox, type DrawnBox, type Point } from './board-geometry';
+import { drawnBox, type DrawnBox, type DrawnShapeKind, type Point } from './board-geometry';
 import { BOARD_SCREEN_SANDBOX } from './board-screen-url';
 import { shapeElement } from './page-shapes';
 import { readPageLayers, textContrast } from './page-layers';
@@ -70,7 +70,7 @@ export interface BoardPageEditorProps {
   sidebar: HTMLElement | null;
   title: string;
   /** The drawing tool in hand, if any: the next drag adds this to the page. */
-  drawing: DesignBoardShapeKind | null;
+  drawing: DrawnShapeKind | null;
   onDrawn: () => void;
   onSaved: () => Promise<unknown> | unknown;
   onClosed: () => void;
@@ -86,7 +86,7 @@ const HISTORY_LIMIT = 50;
 const PAGE_ANSWER_MS = 2_000;
 
 const EDIT_MODE = { type: 'od-edit-mode', enabled: true, canvasTools: true };
-const SHAPE_LABELS: Record<DesignBoardShapeKind, string> = {
+const SHAPE_LABELS: Record<DrawnShapeKind, string> = {
   rectangle: 'Rectangle',
   ellipse: 'Ellipse',
   line: 'Line',
@@ -392,7 +392,7 @@ export const BoardPageEditor = forwardRef<BoardPageEditorHandle, BoardPageEditor
   const groupName = () => `group-${randomUUID().slice(0, 8)}`;
 
   /** Add what was drawn, in page pixels, where the page says it belongs. */
-  const insertDrawn = useCallback(async (kind: DesignBoardShapeKind, box: DrawnBox) => {
+  const insertDrawn = useCallback(async (kind: DrawnShapeKind, box: DrawnBox) => {
     if (!await saveSelected()) return;
     const id = `drop-${Date.now()}`;
     const place = await ask(
