@@ -241,6 +241,15 @@
   white-space: nowrap;
 }
 
+.layerGroup {
+  color: var(--motion-muted);
+}
+
+/* Tells a block from the only text in it. */
+.layerGroup::before {
+  content: '▾ ' / '';
+}
+
 .layer:hover:not(:disabled) {
   background: var(--motion-inset);
 }
@@ -633,6 +642,127 @@
   --shape-ink: var(--board-ink);
   position: absolute;
   outline: calc(var(--board-unit) * 1) solid var(--motion-link);
+}
+
+/* --- tweaks and components ----------------------------------------------- */
+.tweaks {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--od-space-8);
+  max-height: 45%;
+  overflow: auto;
+  padding: var(--od-space-12) var(--od-space-16);
+  border-bottom: 1px solid var(--motion-border-subtle);
+  color: var(--motion-text);
+  font-size: var(--od-text-md);
+}
+
+.tweaks strong {
+  color: var(--motion-strong);
+}
+
+.tweak label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--od-space-12);
+}
+
+.tweak input:not([type='checkbox'], [type='color']),
+.tweak select {
+  width: 150px;
+  min-width: 0;
+}
+
+.tweak input[type='color'] {
+  flex: none;
+  width: 44px;
+  height: 28px;
+  min-height: 0;
+  padding: var(--od-space-2);
+}
+
+.swatches {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--od-space-6);
+  margin-top: var(--od-space-6);
+}
+
+.swatches button {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--motion-border-strong);
+  border-radius: 50%;
+}
+
+.swatches button[aria-pressed='true'] {
+  outline: 2px solid var(--motion-link);
+  outline-offset: 2px;
+}
+
+.componentNote {
+  padding: var(--od-space-16);
+  color: var(--motion-muted);
+  font-size: var(--od-text-md);
+}
+
+.componentNote p {
+  margin: 0 0 var(--od-space-12);
+}
+
+/* --- player ---------------------------------------------------------------- */
+.player {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  background: var(--motion-workspace);
+  inset: 0;
+}
+
+.playerBar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--od-space-4);
+  padding: var(--od-space-6) var(--od-space-10);
+  border-bottom: 1px solid var(--motion-border-subtle);
+  background: var(--motion-panel);
+}
+
+.playerBar select {
+  max-width: 220px;
+}
+
+.playerSpace {
+  flex: 1;
+}
+
+.playerStage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.playerScreen {
+  overflow: hidden;
+  background: var(--board-paper);
+  box-shadow: var(--motion-shadow-lg);
+}
+
+.playerScreen iframe {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
 }
 
 .chosenHint {

@@ -46,10 +46,11 @@ import { randomUUID } from './host/uuid';
 import { useVisibilityPolling } from '../hooks/useVisibilityPolling';
 import { Icon, type IconName } from './host/Icon';
 import { BoardPages } from './BoardPages';
+import { BoardPlayer } from './BoardPlayer';
 import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
 import { BoardScreenView } from './BoardScreenView';
 import { ShapeDrawing, noteColor, noteTextStyle, shapeColors, shapeTextStyle } from './BoardShapeView';
-import { boardSelection, exportBoardImage, exportBoardPdf, screenTitle, textBoxHeight } from './board-export';
+import { boardSelection, exportBoardImage, exportBoardPdf, readingOrder, screenTitle, textBoxHeight } from './board-export';
 import {
   FRAME_INSETS,
   alignItems,
@@ -458,6 +459,8 @@ export function DesignBoard({
   /** The screen whose page elements are being edited. */
   const [pageEditId, setPageEditId] = useState<string | null>(null);
   const pageEditorRef = useRef<BoardPageEditorHandle | null>(null);
+  /** The page being played over the whole board. */
+  const [played, setPlayed] = useState<string | null>(null);
   const [commentCard, setCommentCard] = useState<CommentCard | null>(null);
   const [sidebar, setSidebar] = useState<HTMLElement | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
@@ -545,12 +548,14 @@ export function DesignBoard({
   const assetVersion = useMemo(() => files.reduce(
     (all, entry) => (PAGE_ASSET.test(entry.name) ? hashText(all + entry.version) : all), '',
   ), [files]);
-  const urlFor = useCallback((screen: DesignBoardScreen): string | null => {
-    const page = pageByName.get(screen.file);
+  const urlForFile = useCallback((file: string): string | null => {
+    const page = pageByName.get(file);
     return page
       ? boardScreenUrl(projectId, page.name, `${page.version}-${assetVersion}`)
       : null;
   }, [pageByName, projectId, assetVersion]);
+
+  const urlFor = useCallback((screen: DesignBoardScreen) => urlForFile(screen.file), [urlForFile]);
 
   const [pictures, setPictures] = useState<ReadonlyMap<string, { url: string; picture: string | null }>>(new Map());
   const onPicture = useCallback((id: string, url: string, picture: string | null) => {
@@ -785,12 +790,46 @@ export function DesignBoard({
     setInteractiveId(screen.id);
   }
 
-  function editPage(screen: DesignBoardScreen) {
+  /** Bring a screen into view, on whichever board page it is. */
+  function showScreen(screen: DesignBoardScreen, room = size) {
+    if (screen.page && screen.page !== pageId) openPage(screen.page);
+    fittedKeyRef.current = viewportKey(projectId, path, screen.page);
     setSelection(new Set([screen.id]));
+    setViewport(fitViewport(outerRect(screen), room, 56));
+  }
+
+  const screenOf = (file: string) => whole?.items.find((item): item is DesignBoardScreen => item.type === 'screen' && item.file === file);
+  const onOpenPageRef = useRef<(file: string) => void>(() => undefined);
+  onOpenPageRef.current = (file) => {
+    const target = screenOf(file);
+    if (!target) {
+      if (pageByName.has(file)) onOpenFile(file);
+      return;
+    }
+    showScreen(target);
+    setInteractiveId(target.id);
+  };
+  const followLink = useCallback((file: string) => onOpenPageRef.current(file), []);
+  const leavePage = useCallback(() => {
+    setInteractiveId(null);
+    surfaceRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  /** What the player steps through: this board page, read like a text. */
+  const playable = readingOrder(screens.filter((screen) => pageByName.has(screen.file)));
+  function play() {
+    const first = playable.find((screen) => selection.has(screen.id)) ?? playable[0];
+    if (!first) return;
+    void pageEditorRef.current?.close();
+    setInteractiveId(null);
+    setPlayed(first.file);
+  }
+
+  function editPage(screen: DesignBoardScreen) {
+    // Elements are small on an overview; bring the page up to a workable size.
+    showScreen(screen, { w: size.w - EDITOR_WIDTH, h: size.h });
     setTool('select');
     setPageEditId(screen.id);
-    // Elements are small on an overview; bring the page up to a workable size.
-    setViewport(fitViewport(outerRect(screen), { w: size.w - EDITOR_WIDTH, h: size.h }, 56));
   }
 
   // --- actions ------------------------------------------------------------
@@ -1158,6 +1197,7 @@ export function DesignBoard({
     else if (command && letter === 'y') session?.redo();
     else if (command && letter === 'a') setSelection(new Set(board?.items.map((item) => item.id)));
     else if (command && letter === 'g') event.shiftKey ? ungroupSelection() : groupSelection();
+    else if (command && key === 'enter') play();
     else if (command && letter === 'd') void duplicateSelection();
     else if (selection.size > 0 && (event.code === 'BracketRight' || event.code === 'BracketLeft')) {
       commit((current) => reorderItems(current, selection, event.code === 'BracketRight' ? 'front' : 'back'));
@@ -1290,6 +1330,7 @@ export function DesignBoard({
         <span className={styles.zoom} data-testid="board-zoom">{Math.round(view.zoom * 100)}%</span>
         <ToolButton icon="plus" label={t('Zoom in')} onClick={() => zoomBy(1.25)} />
         <ToolButton icon="maximize" label={t('Fit to view')} onClick={fit} />
+        <ToolButton icon="play" label={t('Play')} disabled={playable.length === 0} onClick={play} />
         {readOnly ? null : (
           <>
             <span className={styles.separator} />
@@ -1504,6 +1545,11 @@ export function DesignBoard({
                         drawing={pageDrawingTool(tool)}
                         onDrawn={() => setTool('select')}
                         onSaved={onRefreshFiles}
+                        onOpenComponent={(name) => {
+                          const source = screenOf(name);
+                          if (source) editPage(source);
+                          else if (pageByName.has(name)) onOpenFile(name);
+                        }}
                         onClosed={() => setPageEditId((current) => (current === item.id ? null : current))}
                       />
                     </div>
@@ -1514,6 +1560,8 @@ export function DesignBoard({
                     interactive={interactiveId === item.id}
                     commenting={tool === 'comment'}
                     onCommentTarget={onCommentTarget}
+                      onOpenPage={followLink}
+                      onEscape={leavePage}
                     picture={captured?.picture ?? undefined}
                     wantsPicture={picturesNeeded && captured?.url !== url}
                     missingLabel={t('This page no longer exists')}
@@ -1702,6 +1750,20 @@ export function DesignBoard({
       {pageEditId ? <div ref={setSidebar} className={styles.sidebar} /> : null}
       </div>
 
+      {played ? (
+        <BoardPlayer
+          screens={playable.map((screen) => ({ file: screen.file, title: screenTitle(screen), w: screen.w, h: screen.h }))}
+          startFile={played}
+          urlFor={urlForFile}
+          onClose={(file) => {
+            setPlayed(null);
+            const last = screenOf(file);
+            if (last) showScreen(last);
+            surfaceRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
+
       {interactiveId || notice || state.skipped > 0 ? (
         <div className={styles.notice} role="status">
           {notice ?? (interactiveId ? t('You are using the page. Press Esc to return to the board.') : t('{n} unreadable items were skipped', { n: state.skipped }))}
@@ -1727,6 +1789,7 @@ export function DesignBoard({
             {presentScreens.length === 1 && selection.size === 1 ? (
               <>
                 <Button variant="ghost" size="xs" onClick={() => editPage(presentScreens[0]!)}>{t('Edit page')}</Button>
+                <Button variant="ghost" size="xs" onClick={play}>{t('Play')}</Button>
                 <Button variant="ghost" size="xs" onClick={() => runPage(presentScreens[0]!)}>{t('Use page')}</Button>
                 <Button variant="ghost" size="xs" onClick={() => onOpenFile(presentScreens[0]!.file)}>{t('Open page')}</Button>
               </>

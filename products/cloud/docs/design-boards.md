@@ -56,3 +56,7 @@ and refuses them.
 - **Where it is.** Board stands before the pages in the editor's header. Coming back
   from a page shows that page on the board.
 - **Arrows and freehand lines** (A, P) are for the canvas only.
+- **Playing** (Ctrl or Cmd+Enter) shows one screen at a time with working controls.
+  Links to other pages lead to their screens, arrows step in reading order.
+- **Tweaks.** Controls a component page declares in `data-props` show in its editor
+  while nothing is selected. A component is picked as a whole and changed in its file.
