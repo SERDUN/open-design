@@ -1,0 +1,1094 @@
+/* Owned by DesignBoard. `--board-unit` is one screen pixel in world units, so
+   outlines and handles keep their size at any zoom. */
+.board {
+  outline: none;
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--motion-panel);
+  color: var(--motion-text);
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--od-space-2);
+  padding: var(--od-space-6) var(--od-space-10);
+  border-bottom: 1px solid var(--motion-border-subtle);
+  background: var(--motion-panel);
+}
+
+.tool,
+.toolActive {
+  color: var(--motion-muted);
+}
+
+.tool.tool:disabled {
+  background: transparent;
+}
+
+/* Doubled to outrank the shared ghost button, whatever the sheet order. */
+.toolActive.toolActive {
+  background: var(--motion-hover);
+  color: var(--motion-strong);
+}
+
+.separator {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--od-space-6);
+  background: var(--motion-border-subtle);
+}
+
+.zoom {
+  min-width: 42px;
+  color: var(--motion-muted);
+  font-size: var(--od-text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.saveState,
+.saveError {
+  margin-inline-start: auto;
+  color: var(--motion-muted);
+  font-size: var(--od-text-sm);
+}
+
+.saveError {
+  color: var(--motion-danger);
+}
+
+.menuAnchor {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-start: 0;
+  width: 280px;
+  max-height: 340px;
+  overflow-y: auto;
+  padding: var(--od-space-6);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-lg);
+  background: var(--motion-panel);
+  box-shadow: var(--motion-shadow-md);
+}
+
+.menuToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--od-space-8);
+  padding: var(--od-space-8);
+  font-size: var(--od-text-md);
+}
+
+.menuToggle input {
+  flex: none;
+  width: auto;
+}
+
+/* Zoomed out, a title can lie over the screen above it. */
+.label > span {
+  border-radius: var(--od-radius-sm);
+  background: var(--motion-panel);
+}
+
+.menuEmpty {
+  margin: 0;
+  padding: var(--od-space-8);
+  color: var(--motion-muted);
+  font-size: var(--od-text-sm);
+}
+
+.menuItem {
+  display: block;
+  width: 100%;
+  padding: var(--od-space-6) var(--od-space-8);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: transparent;
+  color: var(--motion-text);
+  font-size: var(--od-text-md);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuItem > svg {
+  margin-inline-end: var(--od-space-6);
+  vertical-align: -3px;
+}
+
+.menuItem:hover {
+  background: var(--motion-hover);
+}
+
+/* Inside the canvas, which is laid out left to right in every language. */
+.pages {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: 10px;
+}
+
+.pagesName {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pagesMenu {
+  width: 280px;
+  max-height: 60vh;
+  margin-top: var(--od-space-6);
+  overflow-y: auto;
+  padding: var(--od-space-6);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-lg);
+  background: var(--motion-panel);
+  box-shadow: var(--motion-shadow-md);
+}
+
+.pageRow[data-current] {
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-hover);
+}
+
+.pageRow[data-current] > .menuItem {
+  color: var(--motion-strong);
+  font-weight: 600;
+}
+
+.pageActions {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0 var(--od-space-2) var(--od-space-4);
+}
+
+.pageInput {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--od-space-6) var(--od-space-8);
+  border: 1px solid var(--motion-link);
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-panel);
+  color: var(--motion-text);
+  font-size: var(--od-text-md);
+}
+
+.workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.sidebar {
+  flex: none;
+  width: 330px;
+  min-height: 0;
+  border-inline-start: 1px solid var(--motion-border-subtle);
+  background: var(--motion-panel);
+}
+
+.editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.editorHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--od-space-8);
+  padding: var(--od-space-8) var(--od-space-12);
+  border-bottom: 1px solid var(--motion-border-subtle);
+  font-size: var(--od-text-md);
+}
+
+.editorHead strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layers {
+  flex: 0 1 32%;
+  min-height: 90px;
+  overflow: auto;
+  padding: var(--od-space-4) 0;
+  border-bottom: 1px solid var(--motion-border-subtle);
+}
+
+.layer {
+  display: block;
+  width: 100%;
+  height: 26px;
+  min-height: 0;
+  padding-block: 0;
+  padding-inline-end: var(--od-space-10);
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--motion-text);
+  font-size: var(--od-text-sm);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layerGroup {
+  color: var(--motion-muted);
+}
+
+/* Tells a block from the only text in it. */
+.layerGroup::before {
+  content: '▾ ' / '';
+}
+
+.layer:hover:not(:disabled) {
+  background: var(--motion-inset);
+}
+
+.layer[aria-selected='true'] {
+  background: var(--motion-tree-selected-bg);
+  color: var(--motion-strong);
+}
+
+.layer:disabled {
+  color: var(--motion-dim);
+}
+
+.arrange {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--od-space-2);
+  padding: 0 var(--od-space-10) var(--od-space-8);
+}
+
+.elementActions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--od-space-4);
+  padding: var(--od-space-6) var(--od-space-10);
+  border-bottom: 1px solid var(--motion-border-subtle);
+}
+
+.contrastGood,
+.contrastPoor {
+  padding: var(--od-space-2) var(--od-space-8);
+  border-radius: var(--motion-radius-pill);
+  background: var(--motion-tree-selected-bg);
+  color: var(--motion-link);
+  font-size: var(--od-text-xs);
+}
+
+.contrastPoor {
+  background: var(--motion-danger-soft);
+  color: var(--motion-danger);
+}
+
+/* The shared properties panel, docked: the sidebar is its frame. */
+.properties {
+  display: flex;
+  flex: 1 1 60%;
+  min-height: 0;
+}
+
+.properties[hidden] {
+  display: none;
+}
+
+.properties > aside {
+  flex: 1;
+  min-width: 0;
+}
+
+.properties > aside > section {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Long labels in some languages do not fit next to the history buttons. */
+.properties :global(.manual-edit-footer-actions) {
+  flex-wrap: wrap;
+  gap: var(--od-space-6);
+}
+
+.unsaved {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--motion-link);
+}
+
+.surface {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  outline: none;
+  background-image: radial-gradient(circle, var(--motion-border) 1px, transparent 1px);
+  touch-action: none;
+  user-select: none;
+}
+
+.surface[data-tool='pan'] {
+  cursor: grab;
+}
+
+.surface[data-dragging='pan'] {
+  cursor: grabbing;
+}
+
+.surface[data-tool='note'],
+.surface[data-tool='rectangle'],
+.surface[data-tool='ellipse'],
+.surface[data-tool='line'],
+.surface[data-tool='text'],
+.surface[data-tool='connect'] {
+  cursor: crosshair;
+}
+
+.world {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.screen,
+.card,
+.note,
+.shape,
+.group {
+  position: absolute;
+}
+
+.group {
+  border-radius: var(--od-radius-xl);
+  background: var(--motion-inset);
+  outline: calc(var(--board-unit) * 1) dashed var(--motion-border-strong);
+}
+
+.device {
+  position: absolute;
+  background: var(--board-shell);
+  box-shadow: var(--motion-shadow-lg);
+}
+
+.device[data-frame='none'] {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: var(--motion-shadow-md);
+}
+
+.device[data-frame='browser'] {
+  background: var(--board-chrome);
+}
+
+.browserBar {
+  display: flex;
+  align-items: center;
+  gap: var(--od-space-8);
+  height: 40px;
+  padding: 0 var(--od-space-14);
+  color: var(--board-chrome-ink);
+  font-size: var(--od-text-md);
+}
+
+.browserBar i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--board-chrome-dot);
+}
+
+.browserBar span {
+  flex: 1;
+  margin-inline-start: var(--od-space-8);
+  padding: var(--od-space-4) var(--od-space-12);
+  overflow: hidden;
+  border-radius: var(--od-radius-sm);
+  background: var(--board-blank);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--board-paper);
+}
+
+.pageFrame,
+.pageInteractive {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+}
+
+.pageInteractive {
+  pointer-events: auto;
+}
+
+.placeholder {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  padding: var(--od-space-24);
+  background: var(--board-blank);
+  color: var(--board-blank-ink);
+  font-size: var(--od-text-section);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.screen::after,
+.card::after,
+.note::after,
+.shape::after {
+  position: absolute;
+  inset: calc(var(--board-unit) * -3);
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+
+.screen:hover::after,
+.card:hover::after,
+.note:hover::after,
+.shape:hover::after {
+  outline: calc(var(--board-unit) * 1) solid var(--motion-link);
+}
+
+.screen[data-selected]::after,
+.card[data-selected]::after,
+.note[data-selected]::after,
+.shape[data-selected]::after {
+  outline: calc(var(--board-unit) * 2) solid var(--motion-link);
+}
+
+.screen[data-interactive]::after {
+  outline: calc(var(--board-unit) * 3) solid var(--motion-link);
+}
+
+.label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0 0 var(--od-space-6);
+  color: var(--motion-muted);
+  font-size: var(--od-text-sm);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  transform-origin: 0 0;
+  white-space: nowrap;
+}
+
+.labelInput {
+  width: 180px;
+  height: 24px;
+  padding: 0 var(--od-space-6);
+  border: 1px solid var(--motion-link);
+  border-radius: var(--motion-radius-sm);
+  background: var(--motion-panel);
+  color: var(--motion-strong);
+  font-size: var(--od-text-sm);
+  user-select: text;
+}
+
+.card {
+  border-radius: var(--od-radius-lg);
+}
+
+.cardBody {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--board-paper);
+  box-shadow: var(--motion-shadow-sm);
+}
+
+/* Sized by the card, so a link among large screens reads from afar too. */
+.link {
+  container-type: size;
+}
+
+.linkBody {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4cqh;
+  overflow: hidden;
+  padding: 0 7cqw;
+  border-radius: inherit;
+  background: var(--motion-raised);
+  box-shadow: var(--motion-shadow-sm);
+}
+
+.linkTitle {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--motion-strong);
+  font-size: min(18cqh, 7cqw);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.linkKind {
+  color: var(--motion-muted);
+  font-size: min(11cqh, 4.5cqw);
+}
+
+.menuSelect {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--od-space-6);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--od-radius-sm);
+  background: var(--motion-raised);
+  color: var(--motion-text);
+  font: inherit;
+}
+
+.sketch {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.sketch > *,
+.sketch svg {
+  border: 0;
+  border-radius: 0;
+}
+
+.alongside {
+  margin: 0;
+  color: var(--motion-muted);
+  font-size: var(--od-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.menuHeading {
+  margin: var(--od-space-6) 0 0;
+  padding: var(--od-space-8) var(--od-space-8) var(--od-space-4);
+  border-top: 1px solid var(--motion-border);
+  color: var(--motion-muted);
+  font-size: var(--od-text-sm);
+}
+
+.note {
+  border-radius: var(--od-radius-md);
+  box-shadow: var(--motion-shadow-md);
+  color: var(--board-ink);
+}
+
+.noteText,
+.noteInput {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  padding: var(--od-space-16);
+  font-size: var(--od-text-title);
+  line-height: 26px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.noteInput {
+  overflow: auto;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  resize: none;
+  user-select: text;
+}
+
+/* An arrow may start anywhere on a shape. */
+.surface[data-tool='connect'] .shape {
+  pointer-events: auto;
+}
+
+/* A shape is grabbed by what is drawn, so an outline around a page leaves the
+   page inside it within reach. Once selected, all of its box answers. */
+.shape {
+  --shape-ink: var(--motion-strong);
+  --shape-fill: transparent;
+  pointer-events: none;
+}
+
+.shape[data-selected],
+.shape[data-shape='text'] {
+  pointer-events: auto;
+}
+
+.shape > * {
+  pointer-events: auto;
+}
+
+.shapeDrawing {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.shapeInk {
+  fill: var(--shape-fill);
+  pointer-events: visiblePainted;
+}
+
+.shapeDrawing[data-color='none'] .shapeInk,
+.shapeDrawing[data-shape='line'] .shapeInk,
+.shapeDrawing[data-shape='path'] .shapeInk {
+  fill: none;
+  stroke: var(--shape-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.shapeHit {
+  fill: none;
+  pointer-events: stroke;
+  stroke: transparent;
+  stroke-width: calc(var(--board-unit) * 14);
+}
+
+.shapeText,
+.shapeInput {
+  box-sizing: border-box;
+  width: 100%;
+  color: var(--board-ink);
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
+.shapeText {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  padding: 0 var(--od-space-12);
+  transform: translateY(-50%);
+}
+
+.shapeInput {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  min-height: 1.4em;
+  padding: 0 var(--od-space-12);
+  border: 0;
+  outline: none;
+  background: transparent;
+  field-sizing: content;
+  resize: none;
+  user-select: text;
+}
+
+.shape[data-color='none'] .shapeText,
+.shape[data-color='none'] .shapeInput,
+.shape[data-shape='text'] .shapeText,
+.shape[data-shape='text'] .shapeInput {
+  color: var(--shape-ink);
+}
+
+.shape[data-shape='text'] .shapeText,
+.shape[data-shape='text'] .shapeInput {
+  top: 0;
+  padding: 0;
+  text-align: start;
+  transform: none;
+}
+
+.drawLayer {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.drawnPreview {
+  --shape-ink: var(--board-ink);
+  position: absolute;
+  outline: calc(var(--board-unit) * 1) solid var(--motion-link);
+}
+
+/* --- tweaks and components ----------------------------------------------- */
+.tweaks {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--od-space-8);
+  max-height: 45%;
+  overflow: auto;
+  padding: var(--od-space-12) var(--od-space-16);
+  border-bottom: 1px solid var(--motion-border-subtle);
+  color: var(--motion-text);
+  font-size: var(--od-text-md);
+}
+
+.tweaks strong {
+  color: var(--motion-strong);
+}
+
+.tweak label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--od-space-12);
+}
+
+.tweak input:not([type='checkbox'], [type='color']),
+.tweak select {
+  width: 150px;
+  min-width: 0;
+}
+
+.tweak input[type='color'] {
+  flex: none;
+  width: 44px;
+  height: 28px;
+  min-height: 0;
+  padding: var(--od-space-2);
+}
+
+.swatches {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--od-space-6);
+  margin-top: var(--od-space-6);
+}
+
+.swatches button {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--motion-border-strong);
+  border-radius: 50%;
+}
+
+.swatches button[aria-pressed='true'] {
+  outline: 2px solid var(--motion-link);
+  outline-offset: 2px;
+}
+
+.componentNote {
+  padding: var(--od-space-16);
+  color: var(--motion-muted);
+  font-size: var(--od-text-md);
+}
+
+.componentNote p {
+  margin: 0 0 var(--od-space-12);
+}
+
+/* --- player ---------------------------------------------------------------- */
+.player {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  background: var(--motion-workspace);
+  inset: 0;
+}
+
+.playerBar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--od-space-4);
+  padding: var(--od-space-6) var(--od-space-10);
+  border-bottom: 1px solid var(--motion-border-subtle);
+  background: var(--motion-panel);
+}
+
+.playerBar select {
+  max-width: 220px;
+}
+
+.playerSpace {
+  flex: 1;
+}
+
+.playerStage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.playerScreen {
+  overflow: hidden;
+  background: var(--board-paper);
+  box-shadow: var(--motion-shadow-lg);
+}
+
+.playerScreen iframe {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+}
+
+.chosenHint {
+  margin: 0;
+  padding: var(--od-space-16);
+  color: var(--motion-muted);
+  font-size: var(--od-text-md);
+}
+
+.resizeX,
+.resizeY,
+.resizeXY {
+  position: absolute;
+  z-index: 1;
+}
+
+.resizeX {
+  top: 0;
+  right: calc(var(--board-unit) * -8);
+  bottom: 0;
+  width: calc(var(--board-unit) * 12);
+  cursor: ew-resize;
+}
+
+.resizeY {
+  right: 0;
+  bottom: calc(var(--board-unit) * -8);
+  left: 0;
+  height: calc(var(--board-unit) * 12);
+  cursor: ns-resize;
+}
+
+.resizeXY {
+  right: calc(var(--board-unit) * -9);
+  bottom: calc(var(--board-unit) * -9);
+  width: calc(var(--board-unit) * 12);
+  height: calc(var(--board-unit) * 12);
+  border: calc(var(--board-unit) * 2) solid var(--motion-link);
+  background: var(--motion-panel);
+  cursor: nwse-resize;
+}
+
+.connectors {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.connector {
+  stroke: var(--motion-link);
+  stroke-width: calc(var(--board-unit) * 2);
+}
+
+.connectors g[data-selected] .connector {
+  stroke-width: calc(var(--board-unit) * 4);
+}
+
+.connectorHit {
+  pointer-events: stroke;
+  stroke: transparent;
+  stroke-width: calc(var(--board-unit) * 16);
+}
+
+.connectorLabel {
+  position: absolute;
+  padding: var(--od-space-2) var(--od-space-8);
+  border: 1px solid var(--motion-link);
+  border-radius: var(--motion-radius-pill);
+  background: var(--motion-panel);
+  color: var(--motion-link);
+  font-size: var(--od-text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pin {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  place-items: center;
+  border: 2px solid var(--motion-panel);
+  border-radius: 50%;
+  background: var(--motion-link);
+  box-shadow: var(--motion-shadow-sm);
+  color: var(--board-paper);
+  font-size: var(--od-text-xs);
+  font-weight: 600;
+}
+
+.commentCard {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  width: 280px;
+  padding: var(--od-space-8);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-lg);
+  background: var(--motion-panel);
+  box-shadow: var(--motion-shadow-md);
+}
+
+.commentCard textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: none;
+  font-size: var(--od-text-md);
+  user-select: text;
+}
+
+.commentActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--od-space-6);
+  margin-top: var(--od-space-6);
+}
+
+.guide {
+  position: absolute;
+  z-index: 3;
+  background: var(--motion-danger);
+  pointer-events: none;
+}
+
+.marquee {
+  position: absolute;
+  border: 1px solid var(--motion-link);
+  background: color-mix(in srgb, var(--motion-link) 10%, transparent);
+  pointer-events: none;
+}
+
+.empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  margin: 0;
+  place-items: center;
+  color: var(--motion-muted);
+  font-size: var(--od-text-body);
+  pointer-events: none;
+}
+
+.notice {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 56px;
+  left: 50%;
+  max-width: calc(100% - 32px);
+  padding: var(--od-space-6) var(--od-space-14);
+  border-radius: var(--motion-radius-pill);
+  background: var(--motion-action);
+  color: var(--motion-on-action);
+  font-size: var(--od-text-sm);
+  transform: translateX(-50%);
+}
+
+.panel {
+  position: absolute;
+  z-index: 3;
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: var(--od-space-8);
+  max-width: calc(100% - 32px);
+  padding: var(--od-space-8);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-lg);
+  background: var(--motion-panel);
+  box-shadow: var(--motion-shadow-md);
+  transform: translateX(-50%);
+}
+
+.panelRow,
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--od-space-6);
+}
+
+.frameSelect.frameSelect {
+  width: auto;
+  height: 28px;
+  padding: 0 var(--od-space-8);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-panel);
+  color: var(--motion-text);
+  font-size: var(--od-text-sm);
+}
+
+.ask {
+  width: 540px;
+  max-width: 100%;
+}
+
+.ask input {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--od-space-10);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-panel);
+  color: var(--motion-strong);
+  font-size: var(--od-text-md);
+}

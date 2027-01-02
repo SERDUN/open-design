@@ -1007,7 +1007,8 @@ export async function dispatchKernelTool(
             const res = await dispatchDesignTool(
               'motion_design_edit',
               {
-                action: 'write',
+                action: params.edits ? 'replace' : 'write',
+                edits: params.edits,
                 projectId: args.projectId,
                 requestId: args.requestId,
                 expectedRevision: args.expectedRevision ?? params.expectedRevision,

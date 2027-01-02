@@ -332,7 +332,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_file_write',
     title: 'OpenDesign · File Write',
     description:
-      'Write UTF-8 files or import_asset (studio, projectId). Locks: Game none, Design expectedRevision, Motion expectedRevision+expectedVersionId (missing lock returns requiredLockFields). deletes/entry: design-only.',
+      'Write UTF-8 files or import_asset (studio, projectId). Locks: Game none, Design expectedRevision, Motion expectedRevision+expectedVersionId (missing lock returns requiredLockFields). deletes/entry: design-only. Design params.edits [{path,oldText,newText}] changes parts of files.',
     inputSchema: obj(
       {
         action: { enum: ['write', 'import_asset'] },

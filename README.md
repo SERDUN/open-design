@@ -12,6 +12,15 @@ pnpm guard --json
 pnpm dev:demo
 ```
 
+## The Studio of this checkout in the desktop window
+
+```bash
+pnpm install
+pnpm studio
+```
+
+This builds `products/cloud`, serves it at `http://127.0.0.1:5173/` and opens the desktop window with the `local` environment, so changes made in this repository are in the window and no account is needed. The first start takes a few minutes. Closing the window stops the server. Projects and the window's profile live in `~/.open-design-next`, or in the folder named by `OD_STUDIO_HOME`. `pnpm studio --build` builds the Studio again after a local change.
+
 ## Project previews
 
 Project file links (`raw` and `powered`) open in the system browser and leave the editor and its draft in place. The browser uses its own sign-in. If the website asks you to sign in or denies access, check that the browser is signed in to the account that owns the project.

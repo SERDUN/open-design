@@ -14,6 +14,12 @@ import { constants } from 'node:fs';
 import { promisify } from 'node:util';
 import type { Browser, Page } from 'puppeteer-core';
 import { atomicJson, jsonFile } from './phase1-versions.ts';
+import { boardConnections, type BoardConnection } from './shared/design-boards/context.ts';
+import { importClaudeCanvas } from './shared/design-boards/claude-canvas.ts';
+import { designBoardRequest, type BoardProjects } from './shared/design-boards/http.ts';
+import { brokenPageLinks } from './shared/design-boards/page-links.ts';
+import { DesignBoardParseError, isDesignBoardFileName, parseDesignBoardText } from './shared/design-board.ts';
+import { boardPageHtml } from './shared/design-board-page.ts';
 import { withProcessLock } from './shared/process-lock.ts';
 import type { DesignExportRecord, DesignExportStore, DesignFileStore, DesignReceipt, DesignRecordStore, DesignSnapshot, StoredDesignProject } from './src/contracts/design-store.ts';
 import { BINARY_IMPORT_EXTS, IGNORED_DIRS, MAX_IMPORT_FILE_BYTES, slugifyAssetName } from './shared/design-asset-import.ts';
@@ -84,6 +90,7 @@ const READ_CONCURRENCY = 8;
 const MAX_WRITE_BYTES = 8 * 1024 * 1024;
 const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 const MAX_COMMENTS = 2000;
+const MAX_LISTED_LINKS = 12;
 const MAX_COMMENT_PREVIEW_CACHE = 48;
 const MAX_PENDING_COMMENT_PREVIEWS = 24;
 const MAX_COMMENT_PREVIEW_DIMENSION = 960;
@@ -895,8 +902,20 @@ export function buildBlockedResourceWarning(blocked: string[], total = blocked.l
 }
 
 function computeRevision(files: { path: string; size: number; sha256: string }[]) {
-  const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path)).map(f => ({ path: f.path, size: f.size, sha256: f.sha256 }));
+  // Where things stand on a board is not content: moving them must not conflict with an edit or look like one.
+  const sorted = files.filter(f => !isDesignBoardFileName(f.path)).sort((a, b) => a.path.localeCompare(b.path)).map(f => ({ path: f.path, size: f.size, sha256: f.sha256 }));
   return sha256(JSON.stringify(sorted));
+}
+
+/** A board that an Agent wrote must open, and must not lose entries when it does. */
+function assertReadableBoard(filePath: string, content: string) {
+  try {
+    const { skipped } = parseDesignBoardText(content);
+    if (skipped > 0) throw new DesignBoardParseError(`${skipped} malformed or duplicate entries`);
+  } catch (error) {
+    if (error instanceof DesignBoardParseError) throw new DesignError('INVALID_ARGUMENT', `${filePath}: ${error.message}`);
+    throw error;
+  }
 }
 
 /** The revision a version's files had: recorded by revision-based storage, computed from the file list otherwise. */
@@ -2210,6 +2229,7 @@ export class DesignProjects {
         const safe = cleanDesignPath(item.path);
         if (!isTextFile(safe)) throw new DesignError('INVALID_ARGUMENT', `Only text files can be written via edit: ${safe}`);
         if (typeof item.content !== 'string') throw new DesignError('INVALID_ARGUMENT', `File content must be a string: ${safe}`);
+        if (isDesignBoardFileName(safe)) assertReadableBoard(safe, item.content);
         const bytes = Buffer.from(item.content, 'utf8');
         totalBytes += bytes.length;
         if (totalBytes > MAX_WRITE_BYTES) throw new DesignError('INVALID_ARGUMENT', 'Write batch exceeds 8 MB limit');
@@ -2289,6 +2309,33 @@ export class DesignProjects {
         ...(preservationWarnings.length > 0 ? { preservationWarnings } : {}),
       };
     }));
+  }
+
+  /** Changes parts of text files. Every `oldText` must stand in its file exactly once, or nothing is written. */
+  async replaceText(id: string, input: {
+    requestId: string; expectedRevision: string; edits?: { path: string; oldText: string; newText: string }[]; summary?: string; prompt?: string;
+  }, origin = '') {
+    if (!Array.isArray(input.edits) || !input.edits.length) throw new DesignError('INVALID_ARGUMENT', 'Provide at least one edit');
+    const contents = new Map<string, string>();
+    for (const [index, edit] of input.edits.entries()) {
+      const safe = cleanDesignPath(edit?.path);
+      if (!isTextFile(safe)) throw new DesignError('INVALID_ARGUMENT', `Only text files can be edited: ${safe}`);
+      if (typeof edit.oldText !== 'string' || !edit.oldText || typeof edit.newText !== 'string') {
+        throw new DesignError('INVALID_ARGUMENT', `Edit ${index + 1} needs oldText and newText`);
+      }
+      const content = contents.get(safe) ?? (await this.readRawFile(id, safe)).body.toString('utf8');
+      const at = content.indexOf(edit.oldText);
+      if (at < 0) throw new DesignError('INVALID_ARGUMENT', `Edit ${index + 1}: oldText was not found in ${safe}`);
+      if (content.indexOf(edit.oldText, at + 1) >= 0) {
+        throw new DesignError('INVALID_ARGUMENT', `Edit ${index + 1}: oldText stands in ${safe} more than once; include more of the text around it`);
+      }
+      contents.set(safe, content.slice(0, at) + edit.newText + content.slice(at + edit.oldText.length));
+    }
+    // `write` checks the revision again under the lock, so a file that changed since it was read is not overwritten.
+    return this.write(id, {
+      requestId: input.requestId, expectedRevision: input.expectedRevision,
+      files: [...contents].map(([path, content]) => ({ path, content })), summary: input.summary, prompt: input.prompt, source: 'agent',
+    }, origin);
   }
 
   /**
@@ -2465,6 +2512,34 @@ export class DesignProjects {
     ));
   }
 
+  async filePaths(id: string): Promise<string[]> {
+    const stored = await this.stored(id, { trashed: false });
+    return (await this.files.snapshot(stored)).files.map(file => file.path);
+  }
+
+  /** What people connected with arrows on the project's boards. */
+  async boardConnections(id: string, paths: readonly string[]): Promise<BoardConnection[]> {
+    return boardConnections(paths, async file => (await this.readRawFile(id, file)).body.toString('utf8'));
+  }
+
+  /**
+   * Writes one layout file, such as a board. It gets no version and leaves the project's revision alone. `next` sees
+   * the stored bytes under the lock and may refuse by throwing.
+   */
+  async saveLayout(id: string, relPath: string, next: (stored: Buffer | null) => Buffer): Promise<void> {
+    this.requireLocal('A design board');
+    await this.lock(async () => {
+      const stored = await this.stored(id, { trashed: false });
+      const safe = cleanDesignPath(relPath);
+      if (!isDesignBoardFileName(safe)) throw new DesignError('INVALID_ARGUMENT', `${safe} is not a layout file`);
+      const { revision, files } = await this.files.snapshot(stored);
+      const known = files.some(file => file.path === safe);
+      if (!known && files.length >= MAX_FILES) throw new DesignError('INVALID_ARGUMENT', 'Project exceeds file count limit');
+      const bytes = next(known ? await this.files.read(stored, safe) : null);
+      await this.files.commit(stored, { basis: revision, puts: new Map([[safe, bytes]]), deletes: [], requestKey: `layout:${stored.id}:${randomUUID()}` });
+    });
+  }
+
   async listVersions(id: string, opts: { cursor?: string; limit?: number } = {}): Promise<{ versions: DesignVersion[]; currentVersionId: string | null; nextCursor: string | null }> {
     const stored = await this.stored(id);
     const log = await this.records.versions(stored.id);
@@ -2496,10 +2571,12 @@ export class DesignProjects {
       if (filesChanged) {
         // Read every historical file that differs before replacing the current ones.
         const currentSha = new Map(current.files.map(f => [f.path, f.sha256]));
-        const differing = target.files.filter(f => currentSha.get(f.path) !== f.sha256);
+        // Going back to an earlier design leaves the board as people arranged it.
+        const keptLayout = (rel: string) => currentSha.has(rel) && isDesignBoardFileName(rel);
+        const differing = target.files.filter(f => currentSha.get(f.path) !== f.sha256 && !keptLayout(f.path));
         const puts = await this.readAll(stored, differing.map(f => designFile(f.path, f.size, f.sha256)), target);
         const kept = new Set(target.files.map(f => f.path));
-        const deletes = current.files.map(f => f.path).filter(rel => !kept.has(rel));
+        const deletes = current.files.map(f => f.path).filter(rel => !kept.has(rel) && !keptLayout(rel));
         restored = await this.files.commit(stored, { basis: current.revision, puts, deletes, requestKey: `restore-ver:${pid}:${versionId}:${input.requestId}` });
       }
       stored.entry = restoredEntry;
@@ -3263,6 +3340,14 @@ export class DesignProjects {
     });
   }
 
+  /** Links between the project's own pages that lead nowhere. */
+  private async brokenLinkWarnings(paths: readonly string[], readText: (file: string) => Promise<string>): Promise<string[]> {
+    const broken = await brokenPageLinks(paths, readText);
+    const listed = broken.slice(0, MAX_LISTED_LINKS).map(({ file, href, problem }) =>
+      `${file} links to "${href}": ${problem === 'missing-page' ? 'no such page' : 'no such place on that page'}`);
+    return broken.length > listed.length ? [...listed, `${broken.length - listed.length} more broken link(s)`] : listed;
+  }
+
   async check(id: string, input: { entry?: string } = {}): Promise<DesignCheckResult> {
     const pid = validateId(id);
     const stored = await this.stored(pid);
@@ -3287,6 +3372,10 @@ export class DesignProjects {
     if (designSystemAudit.applicable && designSystemAudit.issues.length > 0) {
       errors.push(...designSystemAudit.issues);
     }
+    const warnings = [
+      ...(designSystemAudit.applicable ? designSystemAudit.warnings : []),
+      ...await this.brokenLinkWarnings(scanned.map(file => file.path), async file => (await this.files.read(stored, file))?.toString('utf8') ?? ''),
+    ];
     const ok = errors.length === 0;
     return {
       projectId: pid,
@@ -3296,7 +3385,7 @@ export class DesignProjects {
       fileCount: scanned.length,
       revision,
       ...(designSystemAudit.applicable ? { designSystemAudit } : {}),
-      ...(designSystemAudit.applicable && designSystemAudit.warnings.length > 0 ? { warnings: designSystemAudit.warnings } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
       ...(errors.length > 0 ? { errors, issues: errors } : {}),
     };
   }
@@ -4021,6 +4110,7 @@ export class DesignProjects {
         issues.push(`Broken image(s) at ${vp.label}: ${vp.brokenImages.slice(0, 3).map(img => img.src).join(', ')}`);
       }
     }
+    warnings.push(...await this.brokenLinkWarnings([...files.keys()], async file => files.get(file)!.toString('utf8')));
     for (const step of stepResults) {
       if (!step.passed) {
         issues.push(`Step #${step.index + 1} (${step.type}) failed: ${step.detail ?? 'assertion failed'}`);
@@ -4176,9 +4266,16 @@ export class DesignProjects {
     }
     if (!cleaned.size) throw new DesignError('INVALID_ARGUMENT', 'No supported design files found in archive');
 
+    // A Claude Design canvas becomes the project's board, and its component pages get what they need to run.
+    const canvas = this.local ? importClaudeCanvas([...cleaned].map(([file, body]) => ({ path: file, body }))) : null;
+    if (canvas) {
+      cleaned.clear();
+      for (const file of canvas.files) cleaned.set(file.path, file.body);
+    }
+
     const htmlFiles = [...cleaned.keys()].filter(k => /\.html?$/i.test(k)).sort();
     const manifestEntry = odManifest.entryFile && cleaned.has(odManifest.entryFile) ? odManifest.entryFile : null;
-    const entry = manifestEntry ?? (cleaned.has('index.html') ? 'index.html' : null)
+    const entry = manifestEntry ?? canvas?.entryPage ?? (cleaned.has('index.html') ? 'index.html' : null)
       ?? htmlFiles.find(f => !f.includes('/')) ?? htmlFiles[0] ?? [...cleaned.keys()][0];
 
     const title = validateTitle((odProject.name || odManifest.title || titleHint || 'Imported design').slice(0, 120));
@@ -4439,6 +4536,7 @@ async function resolveLocalAsset(resolveAsset: DesignAssetResolver | undefined, 
  */
 export function designPreviewBody(body: Buffer, mime: string, params: URLSearchParams): Buffer {
   if (!mime.startsWith('text/html')) return body;
+  if (params.get('board') === '1') return Buffer.from(boardPageHtml(body.toString('utf8')), 'utf8');
   if (params.get('thumb') === '1') return injectThumbPerfGuard(body, false, thumbScrollY(params));
   const bridgeToken = params.get('omBridge');
   return isValidPreviewBridgeToken(bridgeToken) ? injectPreviewBridgeHtml(body, bridgeToken, true) : body;
@@ -4552,6 +4650,9 @@ export async function designHttp(
         return sendJson(200, await service.remove(id, requestId));
       }
     }
+
+    const boardResult = await designBoardRequest(service satisfies BoardProjects, req, sub, url.searchParams, input);
+    if (boardResult) return sendJson(200, boardResult);
 
     const projState = /^projects\/([^/]+)\/state$/.exec(sub);
     if (projState && req.method === 'GET') return sendJson(200, await service.state(projState[1]));
@@ -4852,7 +4953,9 @@ export async function dispatchDesignTool(
       case 'list': return { projects: await service.list({ scenario: args.scenario, trashed: args.trashed }) };
       case 'get': {
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
-        return { project: await service.get(args.projectId, origin) };
+        const project = await service.get(args.projectId, origin);
+        const connections = await service.boardConnections(args.projectId, project.files.map(file => file.path));
+        return { project, ...(connections.length > 0 ? { boardConnections: connections } : {}) };
       }
       case 'apply_design_system': {
         if (!args.projectId || !args.designSystemId) {
@@ -5061,6 +5164,12 @@ export async function dispatchDesignTool(
           expectedRevision: args.expectedRevision,
           files: args.files, deletes: args.deletes, entry: args.entry,
           summary: args.summary, prompt: args.prompt, source: 'agent',
+        }, origin);
+      }
+      case 'replace': {
+        if (!args.expectedRevision) throw new DesignError('INVALID_ARGUMENT', 'expectedRevision is required');
+        return service.replaceText(args.projectId, {
+          requestId: args.requestId || randomUUID(), expectedRevision: args.expectedRevision, edits: args.edits, summary: args.summary, prompt: args.prompt,
         }, origin);
       }
       case 'list_versions': return service.listVersions(args.projectId, { cursor: args.cursor });
