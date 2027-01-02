@@ -16,6 +16,9 @@ import {
   DESIGN_BOARD_FRAMES,
   DESIGN_BOARD_FRAME_SIZES,
   DESIGN_BOARD_NOTE_COLORS,
+  DESIGN_BOARD_SHAPES,
+  DESIGN_BOARD_SHAPE_COLORS,
+  DESIGN_BOARD_TEXT_SIZE,
   addDesignBoardScreen,
   addNewDesignBoardScreens,
   designBoardScreenId,
@@ -26,6 +29,8 @@ import {
   type DesignBoardFrame,
   type DesignBoardItem,
   type DesignBoardScreen,
+  type DesignBoardShape,
+  type DesignBoardShapeKind,
 } from '../../../shared/design-board';
 import type { PreviewComment, PreviewCommentTarget } from './host/comments';
 import { useT } from './host/i18n';
@@ -37,7 +42,8 @@ import { useVisibilityPolling } from '../hooks/useVisibilityPolling';
 import { Icon, type IconName } from './host/Icon';
 import { BoardPageEditor, type BoardPageEditorHandle } from './BoardPageEditor';
 import { BoardScreenView } from './BoardScreenView';
-import { boardSelection, exportBoardImage, exportBoardPdf, screenTitle } from './board-export';
+import { ShapeDrawing, shapeTextStyle } from './BoardShapeView';
+import { boardSelection, exportBoardImage, exportBoardPdf, screenTitle, textBoxHeight } from './board-export';
 import {
   FRAME_INSETS,
   alignItems,
@@ -45,6 +51,7 @@ import {
   chooseLiveScreens,
   connectorLine,
   distributeItems,
+  drawnBox,
   expandToGroups,
   fitViewport,
   groupRect,
@@ -68,7 +75,13 @@ import { BoardSession, type BoardSessionState } from './board-session';
 import { BOARD_PAPER } from './host/paper';
 import styles from './DesignBoard.module.css';
 
-type Tool = 'select' | 'pan' | 'note' | 'connect' | 'comment';
+type Tool = 'select' | 'pan' | 'note' | 'connect' | 'comment' | DesignBoardShapeKind;
+
+const drawingTool = (tool: Tool): DesignBoardShapeKind | null => DESIGN_BOARD_SHAPES.find((shape) => shape === tool) ?? null;
+/** By physical key, so they work on any layout. */
+const TOOL_KEYS: Partial<Record<string, Tool>> = {
+  KeyV: 'select', KeyH: 'pan', KeyN: 'note', KeyR: 'rectangle', KeyO: 'ellipse', KeyL: 'line', KeyT: 'text',
+};
 
 /** What the comment card is about: a new spot on a page, or a saved comment. */
 type CommentCard =
@@ -80,10 +93,11 @@ type Gesture =
   | { kind: 'move'; start: Point; ids: Set<string>; dx: number; dy: number; guides: Snap['guides'] }
   | { kind: 'resize'; start: Point; id: string; edge: 'x' | 'y' | 'xy'; dw: number; dh: number }
   | { kind: 'marquee'; start: Point; end: Point; keep: Set<string> }
+  | { kind: 'draw'; item: DesignBoardShape; start: Point; end: Point }
   | { kind: 'connect'; from: string; end: Point };
 
 interface Editing {
-  kind: 'note' | 'title' | 'group' | 'connector';
+  kind: 'note' | 'shape' | 'title' | 'group' | 'connector';
   id: string;
 }
 
@@ -150,7 +164,17 @@ function readViewport(key: string): Viewport | null {
 function applyGesture(board: DesignBoardDocument, gesture: Gesture | null): DesignBoardDocument {
   if (gesture?.kind === 'move') return moveItems(board, gesture.ids, gesture.dx, gesture.dy);
   if (gesture?.kind === 'resize') return resizeItem(board, gesture.id, gesture.dw, gesture.dh);
+  // A press alone is not drawn yet; letting go turns it into a default size.
+  if (gesture?.kind === 'draw' && gesture.start !== gesture.end) return { ...board, items: [...board.items, gesture.item] };
   return board;
+}
+
+function newShape(shape: DesignBoardShapeKind, start: Point, end: Point, even: boolean, id: string): DesignBoardShape {
+  const { rising, ...box } = drawnBox(shape, start, end, even);
+  return {
+    type: 'shape', id, ...box, w: Math.max(1, box.w), h: Math.max(1, box.h), shape,
+    color: 'none', text: '', textSize: DESIGN_BOARD_TEXT_SIZE, ...(rising ? { rising: true } : {}),
+  };
 }
 
 function blankPage(title: string): string {
@@ -172,6 +196,15 @@ body { margin: 0; padding: 48px 32px; font-family: system-ui, sans-serif; }
 </body>
 </html>
 `;
+}
+
+function after<T>(list: readonly T[], value: T): T {
+  return list[(list.indexOf(value) + 1) % list.length]!;
+}
+
+function nextColor(item: DesignBoardItem): DesignBoardItem {
+  if (item.type === 'note') return { ...item, color: after(DESIGN_BOARD_NOTE_COLORS, item.color) };
+  return item.type === 'shape' ? { ...item, color: after(DESIGN_BOARD_SHAPE_COLORS, item.color) } : item;
 }
 
 function updateItem(board: DesignBoardDocument, id: string, change: (item: DesignBoardItem) => DesignBoardItem) {
@@ -299,6 +332,11 @@ const LineIcon = ({ path }: { path: string }) => (
     <path d={path} />
   </svg>
 );
+const SHAPE_TOOLS: readonly { shape: DesignBoardShapeKind; label: string; path: string }[] = [
+  { shape: 'rectangle', label: 'Rectangle', path: 'M4 5h16v14H4z' },
+  { shape: 'ellipse', label: 'Ellipse', path: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16' },
+  { shape: 'line', label: 'Line', path: 'M5 19L19 5' },
+];
 const LayerIcon = ({ front = false }: { front?: boolean }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
     <rect x="4" y="4" width="11" height="11" rx="1" fill={front ? 'none' : 'currentColor'} />
@@ -376,6 +414,7 @@ export function DesignBoard({
   const [commentCard, setCommentCard] = useState<CommentCard | null>(null);
   const [sidebar, setSidebar] = useState<HTMLElement | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
   const [request, setRequest] = useState('');
   const [sending, setSending] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -498,6 +537,7 @@ export function DesignBoard({
     // Moving focus here also commits an open inline editor (blur).
     surfaceRef.current?.focus({ preventScroll: true });
     setAddMenuOpen(false);
+    setShapeMenuOpen(false);
     setExportMenuOpen(false);
     const point = localPoint(event);
     const world = toWorld(point, viewport);
@@ -524,6 +564,15 @@ export function DesignBoard({
       setTool('select');
       setSelection(new Set([id]));
       setEditing({ kind: 'note', id });
+      return;
+    }
+    const shape = drawingTool(tool);
+    if (shape) {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const item = newShape(shape, world, world, false, `shape-${randomUUID()}`);
+      setSelection(new Set());
+      setGesture({ kind: 'draw', item, start: world, end: world });
       return;
     }
     // Pages answer the comment tool themselves; between them there is nothing to name.
@@ -580,6 +629,10 @@ export function DesignBoard({
     }
     const world = toWorld(point, viewport);
     if (current.kind === 'connect') setGesture({ ...current, end: world });
+    else if (current.kind === 'draw') {
+      const { item, start } = current;
+      setGesture({ ...current, end: world, item: newShape(item.shape, start, world, event.shiftKey, item.id) });
+    }
     else if (current.kind === 'marquee') {
       const area = rectFromPoints(current.start, world);
       const inside = board.items.filter((item) => intersects(outerRect(item), area)).map((item) => item.id);
@@ -608,6 +661,12 @@ export function DesignBoard({
     setGesture(null);
     if (current.kind === 'move' || current.kind === 'resize') {
       commit((latest) => applyGesture(latest, current));
+    } else if (current.kind === 'draw') {
+      const { item } = current;
+      commit((latest) => ({ ...latest, items: [...latest.items, item] }));
+      setTool('select');
+      setSelection(new Set([item.id]));
+      if (item.shape === 'text') setEditing({ kind: 'shape', id: item.id });
     } else if (current.kind === 'connect') {
       // The pointer is captured, so ask the document what is under it.
       const to = targetId(document.elementFromPoint(event.clientX, event.clientY), 'data-board-item');
@@ -638,8 +697,8 @@ export function DesignBoard({
     }
     const item = byId.get(targetId(target, 'data-board-item') ?? '');
     if (!item) return;
-    if (item.type === 'note') {
-      if (!readOnly) setEditing({ kind: 'note', id: item.id });
+    if (item.type !== 'screen') {
+      if (!readOnly && !(item.type === 'shape' && item.shape === 'line')) setEditing({ kind: item.type, id: item.id });
     } else if (targetId(target, 'data-board-title')) {
       if (!readOnly) setEditing({ kind: 'title', id: item.id });
     } else if (urlFor(item)) {
@@ -725,10 +784,10 @@ export function DesignBoard({
     let done = true;
     const copies = new Set<string>();
     for (const item of selectedItems) {
-      if (item.type === 'note') {
-        const id = `note-${randomUUID()}`;
-        const { groupId: _groupId, ...note } = item;
-        commit((current) => ({ ...current, items: [...current.items, { ...note, id, x: item.x + 40, y: item.y + 40 }] }));
+      if (item.type !== 'screen') {
+        const id = `${item.type}-${randomUUID()}`;
+        const { groupId: _groupId, ...copy } = item;
+        commit((current) => ({ ...current, items: [...current.items, { ...copy, id, x: item.x + 40, y: item.y + 40 }] }));
         copies.add(id);
         continue;
       }
@@ -883,14 +942,21 @@ export function DesignBoard({
       arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1],
     };
     const onControl = event.target instanceof HTMLElement && event.target.closest('button');
+    if (!command && !event.altKey && !readOnly && !interactiveId && TOOL_KEYS[event.code]) {
+      setTool(TOOL_KEYS[event.code]!);
+      event.preventDefault();
+      return;
+    }
     // While a page is open its elements own the edit keys, not the board.
     if (pageEditId && key !== 'escape' && !(command && ['=', '+', '-', '0'].includes(key))) return;
     if (event.key === ' ' && !onControl) setSpaceHeld(true);
     else if (key === 'escape') {
       if (commentCard) setCommentCard(null);
       else if (interactiveId) setInteractiveId(null);
+      else if (pageEditId && drawingTool(tool)) setTool('select');
       else if (pageEditId) void pageEditorRef.current?.close();
       else if (addMenuOpen) setAddMenuOpen(false);
+      else if (shapeMenuOpen) setShapeMenuOpen(false);
       else if (exportMenuOpen) setExportMenuOpen(false);
       else {
         setGesture(null);
@@ -945,6 +1011,8 @@ export function DesignBoard({
       className={styles.board}
       style={BOARD_PAPER}
       data-testid="design-board"
+      // Pressing between controls keeps focus here, and the shortcuts with it.
+      tabIndex={-1}
       onKeyDown={onKeyDown}
       onKeyUp={(event) => { if (event.key === ' ') setSpaceHeld(false); }}
     >
@@ -953,6 +1021,29 @@ export function DesignBoard({
         <ToolButton label={t('Pan')} active={tool === 'pan'} onClick={() => setTool('pan')}><HandIcon /></ToolButton>
         {readOnly ? null : (
           <>
+            <div className={styles.menuAnchor}>
+              <ToolButton label={t('Shapes')} active={shapeMenuOpen || SHAPE_TOOLS.some(({ shape }) => shape === tool)} onClick={() => setShapeMenuOpen(!shapeMenuOpen)}>
+                <LineIcon path={(SHAPE_TOOLS.find(({ shape }) => shape === tool) ?? SHAPE_TOOLS[0]!).path} />
+              </ToolButton>
+              {shapeMenuOpen ? (
+                <div className={styles.menu} data-testid="board-shape-menu">
+                  {SHAPE_TOOLS.map(({ shape, label, path }) => (
+                    <Button variant="plain"
+                      key={shape}
+                      type="button"
+                      className={styles.menuItem}
+                      onClick={() => {
+                        setTool(shape);
+                        setShapeMenuOpen(false);
+                      }}
+                    >
+                      <LineIcon path={path} /> {t(label)}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            <ToolButton label={t('Text')} active={tool === 'text'} onClick={() => setTool('text')}><LineIcon path="M5 7V5h14v2M12 5v14M9 19h6" /></ToolButton>
             <ToolButton icon="file-text" label={t('Note')} active={tool === 'note'} onClick={() => setTool('note')} />
             {onSaveComment ? (
               <ToolButton icon="comment" label={t('Comment')} active={tool === 'comment'} onClick={() => setTool('comment')} />
@@ -1146,6 +1237,44 @@ export function DesignBoard({
                   </div>
                 );
               }
+              if (item.type === 'shape') {
+                const isEditing = editing?.kind === 'shape' && editing.id === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className={styles.shape}
+                    data-board-item={item.id}
+                    data-shape={item.shape}
+                    data-color={item.color}
+                    data-selected={selected || undefined}
+                    style={position}
+                  >
+                    <ShapeDrawing shape={item.shape} color={item.color} w={item.w} h={item.h} rising={item.rising ?? false} hit />
+                    {isEditing ? (
+                      <InlineEditor
+                        multiline
+                        value={item.text}
+                        label={t('Text')}
+                        className={styles.shapeInput}
+                        style={shapeTextStyle(item)}
+                        onDone={(value) => {
+                          setEditing(null);
+                          const text = value ?? item.text;
+                          // Text without a word would be an invisible leftover.
+                          if (item.shape === 'text' && !text.trim()) {
+                            commit((current) => removeDesignBoardItems(current, new Set([item.id])));
+                          } else if (value !== null) commit((current) => updateItem(current, item.id, (entry) => (
+                            entry.type === 'shape'
+                              ? { ...entry, text, ...(entry.shape === 'text' ? { h: textBoxHeight(text, entry.w, entry.textSize) } : {}) }
+                              : entry
+                          )));
+                        }}
+                      />
+                    ) : item.text ? <div className={styles.shapeText} style={shapeTextStyle(item)} dir="auto">{item.text}</div> : null}
+                    {handles}
+                  </div>
+                );
+              }
               const inset = FRAME_INSETS[item.frame];
               const url = urlFor(item);
               const captured = pictures.get(item.id);
@@ -1181,6 +1310,8 @@ export function DesignBoard({
                         file={pageByName.get(item.file)!}
                         sidebar={sidebar}
                         title={title}
+                        drawing={drawingTool(tool)}
+                        onDrawn={() => setTool('select')}
                         onSaved={onRefreshFiles}
                         onClosed={() => setPageEditId((current) => (current === item.id ? null : current))}
                       />
@@ -1394,16 +1525,8 @@ export function DesignBoard({
                 <Button variant="ghost" size="xs" onClick={() => onOpenFile(presentScreens[0]!.file)}>{t('Open page')}</Button>
               </>
             ) : null}
-            {selectedItems.length === 1 && selectedItems[0]!.type === 'note' ? (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() => commit((current) => updateItem(current, selectedItems[0]!.id, (item) => (
-                  item.type === 'note'
-                    ? { ...item, color: DESIGN_BOARD_NOTE_COLORS[(DESIGN_BOARD_NOTE_COLORS.indexOf(item.color) + 1) % DESIGN_BOARD_NOTE_COLORS.length]! }
-                    : item
-                )))}
-              >
+            {selectedItems.length === 1 && selectedItems[0]!.type !== 'screen' ? (
+              <Button variant="ghost" size="xs" onClick={() => commit((current) => updateItem(current, selectedItems[0]!.id, nextColor))}>
                 {t('Color')}
               </Button>
             ) : null}

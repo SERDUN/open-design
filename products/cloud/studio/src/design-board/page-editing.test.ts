@@ -2,9 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyManualEditPatch,
-  duplicateManualEditElement,
+  duplicateManualEditElements,
+  groupManualEditElements,
+  insertManualEditElement,
   moveManualEditElement,
   readManualEditFields,
+  removeManualEditElements,
+  styleManualEditElements,
+  ungroupManualEditElements,
 } from './edit/source-patches';
 import { emptyManualEditStyles, type ManualEditTarget } from './edit/types';
 import { readPageLayers, textContrast } from './page-layers';
@@ -28,11 +33,11 @@ describe('page layers', () => {
 
 describe('structure edits', () => {
   it('duplicates an element next to itself without repeating its id', () => {
-    const result = duplicateManualEditElement(page, 'path-0-1');
+    const result = duplicateManualEditElements(page, ['path-0-1'], 'g');
     expect(text(result.source)).toBe('TitleOneOneTwo');
     expect(result.source.match(/id="lead"/g)).toHaveLength(1);
-    expect(readManualEditFields(result.source, result.id).text).toBe('One');
-    expect(result.id).not.toBe('path-0-1');
+    expect(readManualEditFields(result.source, result.ids[0]!).text).toBe('One');
+    expect(result.ids).not.toEqual(['path-0-1']);
   });
 
   it('moves an element among its siblings and stops at the ends', () => {
@@ -69,5 +74,46 @@ describe('text contrast', () => {
 
   it('says nothing when it cannot read the colour', () => {
     expect(ratio('oklch(0.5 0.1 20)', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)')).toBeNull();
+  });
+});
+
+describe('drawing in a page', () => {
+  it('adds an element after the content, before trailing scripts', () => {
+    const element = { tag: 'p' as const, label: 'Text', text: 'Hi', styles: { position: 'absolute', left: '10px' } };
+    const onPage = insertManualEditElement(page, null, element);
+    expect(onPage.source).toMatch(/<\/main><p [^>]*left: 10px[^>]*>Hi<\/p><script>/);
+    expect(readManualEditFields(onPage.source, onPage.ids[0]!).text).toBe('Hi');
+    const inside = insertManualEditElement(page, 'path-0', element);
+    expect(text(inside.source)).toBe('TitleOneTwoHi');
+  });
+});
+
+describe('several elements', () => {
+  it('groups anything with anything, without moving it in the document', () => {
+    const grouped = groupManualEditElements(page, ['path-0-2', 'path-0-0'], 'g1');
+    expect(grouped.source.match(/data-od-group="g1"/g)).toHaveLength(2);
+    expect(text(grouped.source)).toBe('TitleOneTwo');
+    expect(ungroupManualEditElements(grouped.source, grouped.ids).source).toBe(applyManualEditPatch(page, { id: 'path-0-0', kind: 'set-style', styles: {} }).source);
+  });
+
+  it('copies a whole group as a new one, and a single member as nobody', () => {
+    const grouped = groupManualEditElements(page, ['path-0-1', 'path-0-2'], 'g1');
+    const both = duplicateManualEditElements(grouped.source, grouped.ids, 'g2');
+    expect(text(both.source)).toBe('TitleOneOneTwoTwo');
+    expect(both.source.match(/data-od-group="g2"/g)).toHaveLength(2);
+    expect(duplicateManualEditElements(grouped.source, ['path-0-1'], 'g2').source.match(/data-od-group/g)).toHaveLength(2);
+  });
+
+  it('writes the styles of several elements in one step, or of none', () => {
+    const styles = { transform: 'translate(1px, 2px)', scale: '-1 1' };
+    const flipped = styleManualEditElements(page, [{ id: 'path-0-1', styles }]);
+    expect(flipped.source).toContain('scale: -1 1');
+    expect(styleManualEditElements(flipped.source, [{ id: 'path-0-1', styles: { transform: '', scale: '' } }]).source).not.toMatch(/scale|transform/);
+    expect(styleManualEditElements(page, [{ id: 'path-0-1', styles }, { id: 'path-0-2', styles }]).source.match(/translate\(1px, 2px\)/g)).toHaveLength(2);
+    expect(styleManualEditElements(page, [{ id: 'path-0-1', styles }, { id: 'path-9', styles }])).toMatchObject({ ok: false, source: page });
+  });
+
+  it('removes several at once by the ids they had before', () => {
+    expect(text(removeManualEditElements(page, ['path-0-0', 'path-0-2']).source)).toBe('One');
   });
 });

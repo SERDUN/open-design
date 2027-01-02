@@ -41,3 +41,7 @@ and refuses them.
 - **Export** downloads a PNG of the board or the selection, a PDF with one page per
   screen, or a ZIP of the project. A PDF page is a picture with the words laid over
   it unseen, so the text can be selected and searched.
+- **Drawing.** Rectangles, ellipses, lines and text (R, O, L, T; Shift keeps them
+  even). While a page is being edited the same tools add ordinary elements to it.
+  Grouped elements share a `data-od-group` name and stay where they are in the
+  document, since a wrapper would break page styles.

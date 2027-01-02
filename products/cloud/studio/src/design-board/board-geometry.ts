@@ -1,9 +1,10 @@
 import {
-  DESIGN_BOARD_MIN_SIZE,
+  designBoardMinSize,
   type DesignBoardDocument,
   type DesignBoardFrame,
   type DesignBoardItem,
   type DesignBoardScreen,
+  type DesignBoardShapeKind,
 } from '../../../shared/design-board';
 
 export interface Point { x: number; y: number }
@@ -27,7 +28,7 @@ const TITLE_ROOM = 40;
 const GROUP_PADDING = 40;
 
 export function outerRect(item: DesignBoardItem): Rect {
-  if (item.type === 'note') return item;
+  if (item.type !== 'screen') return item;
   const inset = FRAME_INSETS[item.frame];
   return {
     x: item.x - inset.side,
@@ -59,6 +60,43 @@ export function intersects(a: Rect, b: Rect): boolean {
 
 export function rectFromPoints(a: Point, b: Point): Rect {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+}
+
+export interface DrawnBox extends Rect { rising: boolean }
+
+/** Size a click leaves, where a drag would have said it. */
+const CLICK_SIZE: Record<DesignBoardShapeKind, { w: number; h: number }> = {
+  rectangle: { w: 240, h: 160 },
+  ellipse: { w: 160, h: 160 },
+  line: { w: 240, h: 0 },
+  text: { w: 320, h: 42 },
+};
+const MIN_DRAG = 4;
+
+/** The box a stroke makes. `even` (Shift) keeps it square, or a line on 45° steps. */
+export function drawnBox(kind: DesignBoardShapeKind, start: Point, end: Point, even: boolean): DrawnBox {
+  let [dx, dy] = [end.x - start.x, end.y - start.y];
+  if (Math.hypot(dx, dy) < MIN_DRAG) {
+    return { x: Math.round(start.x), y: Math.round(start.y), ...CLICK_SIZE[kind], rising: false };
+  }
+  if (even && kind === 'line') {
+    const step = Math.PI / 4;
+    const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+    const length = Math.hypot(dx, dy);
+    [dx, dy] = [Math.cos(angle) * length, Math.sin(angle) * length];
+  } else if (even) {
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    [dx, dy] = [dx < 0 ? -side : side, dy < 0 ? -side : side];
+  }
+  const { x, y, w, h } = rectFromPoints(start, { x: start.x + dx, y: start.y + dy });
+  const least = kind === 'line' ? 0 : 4;
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    w: Math.max(least, Math.round(w)),
+    h: Math.max(least, Math.round(h)),
+    rising: kind === 'line' && Math.round(h) > 0 && (dx > 0) !== (dy > 0),
+  };
 }
 
 export function groupRect(board: DesignBoardDocument, groupId: string): Rect | null {
@@ -126,13 +164,15 @@ export function moveItems(board: DesignBoardDocument, ids: ReadonlySet<string>, 
 export function resizeItem(board: DesignBoardDocument, id: string, dw: number, dh: number): DesignBoardDocument {
   return {
     ...board,
-    items: board.items.map((item) => (item.id === id
-      ? {
-          ...item,
-          w: Math.max(DESIGN_BOARD_MIN_SIZE, Math.round(item.w + dw)),
-          h: Math.max(DESIGN_BOARD_MIN_SIZE, Math.round(item.h + dh)),
-        }
-      : item)),
+    items: board.items.map((item) => {
+      if (item.id !== id) return item;
+      const min = designBoardMinSize(item.type);
+      const size = { w: Math.max(min, Math.round(item.w + dw)), h: Math.max(min, Math.round(item.h + dh)) };
+      // Text grows with its box; a wider box alone only changes where it wraps.
+      return item.type === 'shape' && item.shape === 'text'
+        ? { ...item, ...size, textSize: Math.max(8, Math.round(item.textSize * (size.h / item.h))) }
+        : { ...item, ...size };
+    }),
   };
 }
 
