@@ -55,3 +55,4 @@ and refuses them.
   and link cards placed directly on the canvas are left out.
 - **Where it is.** Board stands before the pages in the editor's header. Coming back
   from a page shows that page on the board.
+- **Arrows and freehand lines** (A, P) are for the canvas only.

@@ -7,14 +7,18 @@ import {
 import { requestPreviewSnapshot } from './host/capture';
 import {
   FRAME_INSETS,
+  arrowHead,
   boardRect,
   connectorLine,
   groupRect,
+  lineEnds,
   outerRect,
   padRect,
+  scalePath,
   type Rect,
 } from './board-geometry';
 import { buildPicturePdf, type PageWord, type PdfPage } from './board-pdf';
+import { NOTE_FILL, SHAPE_FILL, SHAPE_INK } from './board-colors';
 import { BOARD_SCREEN_SANDBOX } from './board-screen-url';
 
 /** Pages keep painting after `load` (fonts, first render); give them a moment. */
@@ -25,19 +29,9 @@ export const SNAPSHOT_TIMEOUT_MS = 20_000;
 const WORDS_TIMEOUT_MS = 5_000;
 const PARALLEL_CAPTURES = 3;
 const MAX_EXPORT_SIDE = 8_000;
-/** The same colours as in the stylesheet, for a picture that has none. */
-const SHAPE_INK = {
-  none: '#202020', yellow: '#b58900', orange: '#c2560c', pink: '#d6336c', purple: '#7a3fd1',
-  blue: '#1a74ff', green: '#3c9a2e', gray: '#848484',
-} as const;
 const INK = '#202020';
 const FONT = 'system-ui, sans-serif';
 const TEXT_LEADING = 1.3;
-const NOTE_FILL = {
-  yellow: '#fff3b0', orange: '#ffe2c7', pink: '#ffdce8', purple: '#eadfff',
-  blue: '#d6e8ff', green: '#d9f7c8', gray: '#d9d9d9',
-} as const;
-
 export const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 export function loadImage(url: string): Promise<HTMLImageElement> {
@@ -207,18 +201,28 @@ export function textBoxHeight(text: string, width: number, size: number, bold = 
 function drawShape(context: CanvasRenderingContext2D, item: DesignBoardShape): void {
   const { x, y, w, h, shape, color, rising, textSize } = item;
   const ink = SHAPE_INK[color];
+  if (shape === 'line' || shape === 'path') {
+    const { start, end } = lineEnds(w, h, rising ?? false);
+    const head = item.arrow === 'start' ? arrowHead(end, start) : item.arrow === 'end' ? arrowHead(start, end) : '';
+    context.save();
+    context.translate(x, y);
+    context.strokeStyle = ink;
+    context.lineWidth = 3;
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.stroke(new Path2D(shape === 'path' ? scalePath(item.path ?? '', w, h) : `M ${start.x} ${start.y} L ${end.x} ${end.y} ${head}`));
+    context.restore();
+    return;
+  }
   context.beginPath();
-  if (shape === 'line') {
-    context.moveTo(x, rising ? y + h : y);
-    context.lineTo(x + w, rising ? y : y + h);
-  } else if (shape === 'ellipse') context.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+  if (shape === 'ellipse') context.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
   else if (shape === 'rectangle') context.roundRect(x, y, w, h, 4);
-  if (shape === 'line' || (shape !== 'text' && color === 'none')) {
+  if (shape !== 'text' && color === 'none') {
     context.strokeStyle = ink;
     context.lineWidth = 3;
     context.stroke();
   } else if (shape !== 'text') {
-    context.fillStyle = color === 'none' ? 'transparent' : NOTE_FILL[color];
+    context.fillStyle = SHAPE_FILL[color];
     context.fill();
   }
   if (!item.text) return;

@@ -16,10 +16,11 @@ export const DESIGN_BOARD_FILE_SUFFIX = '.board.json';
 export const DESIGN_BOARD_FRAMES = ['none', 'phone', 'tablet', 'desktop', 'browser'] as const;
 export type DesignBoardFrame = (typeof DESIGN_BOARD_FRAMES)[number];
 
-export const DESIGN_BOARD_NOTE_COLORS = ['yellow', 'orange', 'pink', 'purple', 'blue', 'green', 'gray'] as const;
+export const DESIGN_BOARD_NOTE_COLORS = ['yellow', 'orange', 'red', 'pink', 'purple', 'blue', 'teal', 'green', 'gray'] as const;
 export type DesignBoardNoteColor = (typeof DESIGN_BOARD_NOTE_COLORS)[number];
 
-export const DESIGN_BOARD_SHAPES = ['rectangle', 'ellipse', 'line', 'text'] as const;
+/** `path` is a freehand drawing. */
+export const DESIGN_BOARD_SHAPES = ['rectangle', 'ellipse', 'line', 'text', 'path'] as const;
 export type DesignBoardShapeKind = (typeof DESIGN_BOARD_SHAPES)[number];
 
 /** `none` is an outline without a fill, and plain ink for lines and text. */
@@ -43,6 +44,9 @@ export const DESIGN_BOARD_TEXT_SIZE = 32;
 export const DESIGN_BOARD_NOTE_TEXT_SIZE = 18;
 const TEXT_SIZE_RANGE = [8, 400] as const;
 const MAX_COORDINATE = 1_000_000;
+/** Absolute commands with plain numbers, one letter each, single spaces. */
+const PATH_DATA = /^M \d+(?:\.\d+)? \d+(?:\.\d+)?(?: L \d+(?:\.\d+)? \d+(?:\.\d+)?| C(?: \d+(?:\.\d+)?){6})+$/;
+const MAX_PATH_LENGTH = 100_000;
 const SCREEN_GAP = 120;
 /** Vertical room kept for a screen's title and device chrome. */
 const ROW_GAP = 180;
@@ -80,12 +84,16 @@ export interface DesignBoardShape extends DesignBoardItemBase {
   type: 'shape';
   shape: DesignBoardShapeKind;
   color: DesignBoardShapeColor;
-  /** A label inside the shape, or the text itself. Lines have none. */
+  /** A label inside the shape, or the text itself. Lines and paths have none. */
   text: string;
   textSize: number;
   bold?: true;
   /** A line runs from the top left corner of its box, or with this from the bottom left. */
   rising?: true;
+  /** A line with a head, at the end or at the start of the run described above. */
+  arrow?: 'start' | 'end';
+  /** SVG path of a `path`, in thousandths of its box. Only `M`, `L` and `C`. */
+  path?: string;
 }
 
 export type DesignBoardItem = DesignBoardScreen | DesignBoardNote | DesignBoardShape;
@@ -206,6 +214,15 @@ export function isDesignBoardScreen(item: DesignBoardItem): item is DesignBoardS
   return item.type === 'screen';
 }
 
+/** Whether a shape can carry words. */
+export function hasDesignBoardLabel(shape: DesignBoardShapeKind): boolean {
+  return shape !== 'line' && shape !== 'path';
+}
+
+export function isDesignBoardPath(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_PATH_LENGTH && PATH_DATA.test(value);
+}
+
 export function designBoardMinSize(type: unknown): number {
   return type === 'shape' ? DESIGN_BOARD_MIN_SHAPE_SIZE : DESIGN_BOARD_MIN_SIZE;
 }
@@ -251,9 +268,17 @@ function readItem(value: unknown): DesignBoardItem | null {
   const shape = DESIGN_BOARD_SHAPES.find((candidate) => candidate === value.shape);
   if (value.type === 'shape' && shape) {
     const color = DESIGN_BOARD_SHAPE_COLORS.find((candidate) => candidate === value.color) ?? 'none';
-    const text = typeof value.text === 'string' && shape !== 'line' ? value.text : '';
+    if (shape === 'path' && !isDesignBoardPath(value.path)) return null;
+    const labelled = hasDesignBoardLabel(shape);
+    const text = typeof value.text === 'string' && labelled ? value.text : '';
     const textSize = clamp(finite(value.textSize) ?? DESIGN_BOARD_TEXT_SIZE, ...TEXT_SIZE_RANGE);
-    return { type: 'shape', ...base, shape, color, text, textSize, ...(value.bold === true && shape !== 'line' ? { bold: true } : {}), ...(shape === 'line' && value.rising === true ? { rising: true } : {}) };
+    return {
+      type: 'shape', ...base, shape, color, text, textSize,
+      ...(value.bold === true && labelled ? { bold: true } : {}),
+      ...(shape === 'line' && value.rising === true ? { rising: true } : {}),
+      ...(shape === 'line' && (value.arrow === 'start' || value.arrow === 'end') ? { arrow: value.arrow } : {}),
+      ...(shape === 'path' ? { path: value.path as string } : {}),
+    };
   }
   return null;
 }

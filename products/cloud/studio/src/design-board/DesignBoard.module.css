@@ -496,17 +496,9 @@
 
 .note {
   border-radius: 8px;
-  background: #fff3b0;
   box-shadow: var(--motion-shadow-md);
   color: var(--board-ink);
 }
-
-.note[data-color='green'] { background: #d9f7c8; }
-.note[data-color='blue'] { background: #d6e8ff; }
-.note[data-color='pink'] { background: #ffdce8; }
-.note[data-color='orange'] { background: #ffe2c7; }
-.note[data-color='purple'] { background: #eadfff; }
-.note[data-color='gray'] { background: #d9d9d9; }
 
 .noteText,
 .noteInput {
@@ -561,31 +553,18 @@
   pointer-events: none;
 }
 
-.shape[data-color='gray'],
-.shapeDrawing[data-color='gray'] { --shape-ink: #848484; --shape-fill: #d9d9d9; }
-.shape[data-color='yellow'],
-.shapeDrawing[data-color='yellow'] { --shape-ink: #b58900; --shape-fill: #fff3b0; }
-.shape[data-color='green'],
-.shapeDrawing[data-color='green'] { --shape-ink: #3c9a2e; --shape-fill: #d9f7c8; }
-.shape[data-color='blue'],
-.shapeDrawing[data-color='blue'] { --shape-ink: #1a74ff; --shape-fill: #d6e8ff; }
-.shape[data-color='pink'],
-.shapeDrawing[data-color='pink'] { --shape-ink: #d6336c; --shape-fill: #ffdce8; }
-.shape[data-color='orange'],
-.shapeDrawing[data-color='orange'] { --shape-ink: #c2560c; --shape-fill: #ffe2c7; }
-.shape[data-color='purple'],
-.shapeDrawing[data-color='purple'] { --shape-ink: #7a3fd1; --shape-fill: #eadfff; }
-
 .shapeInk {
   fill: var(--shape-fill);
   pointer-events: visiblePainted;
 }
 
 .shapeDrawing[data-color='none'] .shapeInk,
-.shapeDrawing[data-shape='line'] .shapeInk {
+.shapeDrawing[data-shape='line'] .shapeInk,
+.shapeDrawing[data-shape='path'] .shapeInk {
   fill: none;
   stroke: var(--shape-ink);
   stroke-linecap: round;
+  stroke-linejoin: round;
   stroke-width: 3;
 }
 
