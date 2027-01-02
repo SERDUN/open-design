@@ -1,0 +1,550 @@
+/**
+ * Design boards.
+ *
+ * A board is a `*.board.json` file inside a project. It stores LAYOUT only:
+ * which project pages are on the canvas, where they sit, and the notes, groups
+ * and arrows around them. The screens themselves stay ordinary project HTML
+ * files, so an agent edits a screen by editing its file and never has to touch
+ * the board.
+ *
+ * Everything here is pure so the daemon, the `od board` CLI and the web canvas
+ * apply the same rules to the same bytes.
+ */
+export const DESIGN_BOARD_SCHEMA = 'open-design.board/1';
+export const DESIGN_BOARD_FILE_SUFFIX = '.board.json';
+
+export const DESIGN_BOARD_FRAMES = ['none', 'phone', 'tablet', 'desktop', 'browser'] as const;
+export type DesignBoardFrame = (typeof DESIGN_BOARD_FRAMES)[number];
+
+export const DESIGN_BOARD_NOTE_COLORS = ['yellow', 'green', 'blue', 'pink'] as const;
+export type DesignBoardNoteColor = (typeof DESIGN_BOARD_NOTE_COLORS)[number];
+
+/** Content size (without device chrome) a frame preset gives a screen. */
+export const DESIGN_BOARD_FRAME_SIZES: Record<DesignBoardFrame, { w: number; h: number }> = {
+  none: { w: 1280, h: 800 },
+  phone: { w: 390, h: 844 },
+  tablet: { w: 834, h: 1194 },
+  desktop: { w: 1440, h: 900 },
+  browser: { w: 1280, h: 800 },
+};
+
+export const DESIGN_BOARD_MIN_SIZE = 80;
+export const DESIGN_BOARD_MAX_SIZE = 10_000;
+const MAX_COORDINATE = 1_000_000;
+const SCREEN_GAP = 120;
+/** Vertical room kept for a screen's title and device chrome. */
+const ROW_GAP = 180;
+const SCREENS_PER_ROW = 5;
+
+interface DesignBoardItemBase {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  groupId?: string;
+}
+
+export interface DesignBoardScreen extends DesignBoardItemBase {
+  type: 'screen';
+  /** Project-relative path of the HTML page shown in this frame. */
+  file: string;
+  title?: string;
+  frame: DesignBoardFrame;
+}
+
+export interface DesignBoardNote extends DesignBoardItemBase {
+  type: 'note';
+  text: string;
+  color: DesignBoardNoteColor;
+}
+
+export type DesignBoardItem = DesignBoardScreen | DesignBoardNote;
+
+export interface DesignBoardGroup {
+  id: string;
+  title: string;
+}
+
+export interface DesignBoardConnector {
+  id: string;
+  from: string;
+  to: string;
+  label?: string;
+}
+
+export interface DesignBoardDocument {
+  schema: typeof DESIGN_BOARD_SCHEMA;
+  /** New project pages join the board on their own. */
+  autoAdd: boolean;
+  /** Pages a person took off the board; auto-add must not bring them back. */
+  hiddenFiles: string[];
+  /** Paint order: later items sit on top. */
+  items: DesignBoardItem[];
+  groups: DesignBoardGroup[];
+  connectors: DesignBoardConnector[];
+}
+
+export interface DesignBoardSummary {
+  path: string;
+  mtime: number;
+  screenCount: number;
+  /** The file exists but is not a readable board. */
+  invalid?: boolean;
+}
+
+export interface DesignBoardsResponse {
+  boards: DesignBoardSummary[];
+}
+
+export interface DesignBoardResponse {
+  path: string;
+  board: DesignBoardDocument;
+  /** Content hash of the stored bytes; echo it as `expectedRevision`. */
+  revision: string;
+  /** Malformed entries that were skipped while reading. */
+  skipped: number;
+}
+
+export interface SaveDesignBoardRequest {
+  path: string;
+  board: DesignBoardDocument;
+  /** Revision this save was based on; `null` means "the board must not exist yet". */
+  expectedRevision: string | null;
+}
+
+export interface SaveDesignBoardResponse {
+  path: string;
+  board: DesignBoardDocument;
+  revision: string;
+}
+
+export class DesignBoardParseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DesignBoardParseError';
+  }
+}
+
+export function isDesignBoardFileName(name: string): boolean {
+  return name.toLowerCase().endsWith(DESIGN_BOARD_FILE_SUFFIX);
+}
+
+export function emptyDesignBoard(): DesignBoardDocument {
+  return {
+    schema: DESIGN_BOARD_SCHEMA,
+    autoAdd: true,
+    hiddenFiles: [],
+    items: [],
+    groups: [],
+    connectors: [],
+  };
+}
+
+export function serializeDesignBoard(board: DesignBoardDocument): string {
+  return `${JSON.stringify(normalizeDesignBoard(board), null, 2)}\n`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+function finite(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+export function isDesignBoardScreen(item: DesignBoardItem): item is DesignBoardScreen {
+  return item.type === 'screen';
+}
+
+function readItem(value: unknown): DesignBoardItem | null {
+  if (!isRecord(value)) return null;
+  const id = nonEmptyString(value.id);
+  const x = finite(value.x);
+  const y = finite(value.y);
+  const w = finite(value.w);
+  const h = finite(value.h);
+  if (!id || x === null || y === null || w === null || h === null) return null;
+  const groupId = nonEmptyString(value.groupId);
+  const base = {
+    id,
+    x: clamp(x, -MAX_COORDINATE, MAX_COORDINATE),
+    y: clamp(y, -MAX_COORDINATE, MAX_COORDINATE),
+    w: clamp(w, DESIGN_BOARD_MIN_SIZE, DESIGN_BOARD_MAX_SIZE),
+    h: clamp(h, DESIGN_BOARD_MIN_SIZE, DESIGN_BOARD_MAX_SIZE),
+    ...(groupId ? { groupId } : {}),
+  };
+  if (value.type === 'screen') {
+    const file = nonEmptyString(value.file);
+    if (!file || !isSafeProjectPagePath(file)) return null;
+    const title = nonEmptyString(value.title);
+    const frame = DESIGN_BOARD_FRAMES.find((candidate) => candidate === value.frame) ?? 'none';
+    return { type: 'screen', ...base, file, ...(title ? { title } : {}), frame };
+  }
+  if (value.type === 'note') {
+    const color = DESIGN_BOARD_NOTE_COLORS.find((candidate) => candidate === value.color) ?? 'yellow';
+    return { type: 'note', ...base, text: typeof value.text === 'string' ? value.text : '', color };
+  }
+  return null;
+}
+
+/** Board files can be hand- or agent-written, so a path is data, not trust. */
+function isSafeProjectPagePath(file: string): boolean {
+  return /\.html?$/i.test(file)
+    && !file.startsWith('/')
+    && !file.includes('\\')
+    && !file.includes('\0')
+    && !file.split('/').some((segment) => segment === '' || segment === '.' || segment === '..');
+}
+
+/**
+ * Read a board from unknown JSON. Individually malformed entries are skipped
+ * and counted; a value that is not a board at all throws, so a caller can never
+ * mistake a foreign JSON file for an empty board and save over it.
+ */
+export function parseDesignBoard(value: unknown): { board: DesignBoardDocument; skipped: number } {
+  if (!isRecord(value)) throw new DesignBoardParseError('board must be a JSON object');
+  if (value.schema !== DESIGN_BOARD_SCHEMA) {
+    throw new DesignBoardParseError(`unsupported board schema; expected ${DESIGN_BOARD_SCHEMA}`);
+  }
+  if (!Array.isArray(value.items)) throw new DesignBoardParseError('board.items must be an array');
+  let skipped = 0;
+
+  const items: DesignBoardItem[] = [];
+  const itemIds = new Set<string>();
+  const files = new Set<string>();
+  for (const raw of value.items) {
+    const item = readItem(raw);
+    if (!item || itemIds.has(item.id) || (item.type === 'screen' && files.has(item.file))) {
+      skipped += 1;
+      continue;
+    }
+    itemIds.add(item.id);
+    if (item.type === 'screen') files.add(item.file);
+    items.push(item);
+  }
+
+  const groups: DesignBoardGroup[] = [];
+  for (const raw of Array.isArray(value.groups) ? value.groups : []) {
+    const id = isRecord(raw) ? nonEmptyString(raw.id) : null;
+    if (!isRecord(raw) || !id || groups.some((group) => group.id === id)) {
+      skipped += 1;
+      continue;
+    }
+    groups.push({ id, title: typeof raw.title === 'string' ? raw.title : '' });
+  }
+
+  const connectors: DesignBoardConnector[] = [];
+  for (const raw of Array.isArray(value.connectors) ? value.connectors : []) {
+    const id = isRecord(raw) ? nonEmptyString(raw.id) : null;
+    const from = isRecord(raw) ? nonEmptyString(raw.from) : null;
+    const to = isRecord(raw) ? nonEmptyString(raw.to) : null;
+    if (!isRecord(raw) || !id || !from || !to || connectors.some((item) => item.id === id)) {
+      skipped += 1;
+      continue;
+    }
+    const label = nonEmptyString(raw.label);
+    connectors.push({ id, from, to, ...(label ? { label } : {}) });
+  }
+
+  const hiddenFiles = (Array.isArray(value.hiddenFiles) ? value.hiddenFiles : [])
+    .filter((file): file is string => typeof file === 'string');
+  return {
+    board: pruneDesignBoard({
+      schema: DESIGN_BOARD_SCHEMA,
+      autoAdd: value.autoAdd !== false,
+      hiddenFiles,
+      items,
+      groups,
+      connectors,
+    }),
+    skipped,
+  };
+}
+
+export function parseDesignBoardText(text: string): { board: DesignBoardDocument; skipped: number } {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new DesignBoardParseError('board is not valid JSON');
+  }
+  return parseDesignBoard(value);
+}
+
+/** Canonical key order and values, so equal boards serialize to equal bytes. */
+export function normalizeDesignBoard(board: DesignBoardDocument): DesignBoardDocument {
+  return parseDesignBoard(board).board;
+}
+
+/** Drop references whose target is gone: arrows, memberships, empty groups. */
+function pruneDesignBoard(board: DesignBoardDocument): DesignBoardDocument {
+  const itemIds = new Set(board.items.map((item) => item.id));
+  const groupIds = new Set(board.groups.map((group) => group.id));
+  const onBoard = new Set(board.items.flatMap((item) => (item.type === 'screen' ? [item.file] : [])));
+  const items = board.items.map((item) => {
+    if (!item.groupId || groupIds.has(item.groupId)) return item;
+    const { groupId: _groupId, ...rest } = item;
+    return rest as DesignBoardItem;
+  });
+  const usedGroups = new Set(items.flatMap((item) => (item.groupId ? [item.groupId] : [])));
+  return {
+    ...board,
+    hiddenFiles: [...new Set(board.hiddenFiles)].filter((file) => !onBoard.has(file)).sort(),
+    items,
+    groups: board.groups.filter((group) => usedGroups.has(group.id)),
+    connectors: board.connectors.filter(
+      (connector) => connector.from !== connector.to
+        && itemIds.has(connector.from)
+        && itemIds.has(connector.to),
+    ),
+  };
+}
+
+/**
+ * A screen's id comes from its file. Two writers that auto-add the same new
+ * page therefore produce the same item, and a merge keeps one copy.
+ */
+export function designBoardScreenId(file: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < file.length; index += 1) {
+    hash = Math.imul(hash ^ file.charCodeAt(index), 0x01000193) >>> 0;
+  }
+  const slug = file.replace(/\.html?$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `screen-${slug ? `${slug.slice(0, 40)}-` : ''}${hash.toString(36)}`;
+}
+
+/** `screens/home-variant-2.html` is a variant of `screens/home.html`. */
+export function designBoardVariantSource(file: string): string | null {
+  const match = /^(.*)-variant-\d+(\.html?)$/i.exec(file);
+  return match ? `${match[1]}${match[2]}` : null;
+}
+
+/** The next `count` free variant names for a page. */
+export function designBoardVariantFiles(
+  file: string,
+  count: number,
+  existingFiles: readonly string[],
+): string[] {
+  const source = designBoardVariantSource(file) ?? file;
+  const match = /^(.*)(\.html?)$/i.exec(source);
+  if (!match) return [];
+  const taken = new Set(existingFiles.map((name) => name.toLowerCase()));
+  const names: string[] = [];
+  for (let index = 1; names.length < count; index += 1) {
+    const name = `${match[1]}-variant-${index}${match[2]}`;
+    if (!taken.has(name.toLowerCase())) names.push(name);
+  }
+  return names;
+}
+
+function guessFrame(file: string): DesignBoardFrame {
+  if (/(^|[^a-z])(mobile|phone|iphone|ios|android)([^a-z]|$)/i.test(file)) return 'phone';
+  if (/(^|[^a-z])(tablet|ipad)([^a-z]|$)/i.test(file)) return 'tablet';
+  return 'none';
+}
+
+function parentDir(file: string): string {
+  const slash = file.lastIndexOf('/');
+  return slash < 0 ? '' : file.slice(0, slash);
+}
+
+function overlaps(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/** First position at or right of `start`, on the same row, that covers nothing. */
+function freeSpotInRow(
+  items: readonly DesignBoardItem[],
+  start: { x: number; y: number; w: number; h: number },
+): { x: number; y: number } {
+  const spot = { ...start };
+  for (;;) {
+    const hit = items.find((item) => overlaps(spot, item));
+    if (!hit) return { x: spot.x, y: spot.y };
+    spot.x = hit.x + hit.w + SCREEN_GAP;
+  }
+}
+
+export function addDesignBoardScreen(
+  board: DesignBoardDocument,
+  file: string,
+  overrides: Partial<Pick<DesignBoardScreen, 'x' | 'y' | 'w' | 'h' | 'frame' | 'title'>> = {},
+): DesignBoardDocument {
+  if (!isSafeProjectPagePath(file)) throw new DesignBoardParseError(`not a project page: ${file}`);
+  if (board.items.some((item) => item.type === 'screen' && item.file === file)) return board;
+  const screens = board.items.filter(isDesignBoardScreen);
+  const variantSource = designBoardVariantSource(file);
+  const source = variantSource ? screens.find((screen) => screen.file === variantSource) : undefined;
+  // A page looks like its neighbours more often than like a global default.
+  const sibling = source
+    ?? screens.filter((screen) => parentDir(screen.file) === parentDir(file)).at(-1);
+  const guessed = guessFrame(file);
+  const frame = overrides.frame ?? (guessed !== 'none' ? guessed : sibling?.frame) ?? 'none';
+  const like = sibling?.frame === frame ? sibling : DESIGN_BOARD_FRAME_SIZES[frame];
+  const w = overrides.w ?? like.w;
+  const h = overrides.h ?? like.h;
+
+  let spot = { x: 0, y: 0 };
+  if (source) {
+    // Variants line up under the page they came from.
+    spot = freeSpotInRow(board.items, { x: source.x, y: source.y + source.h + ROW_GAP, w, h });
+  } else if (board.items.length > 0) {
+    const lastRowY = Math.max(...(screens.length > 0 ? screens : board.items).map((item) => item.y));
+    const lastRow = screens.filter((item) => item.y === lastRowY);
+    spot = lastRow.length > 0 && lastRow.length < SCREENS_PER_ROW
+      ? freeSpotInRow(board.items, { x: Math.min(...lastRow.map((item) => item.x)), y: lastRowY, w, h })
+      : {
+          x: Math.min(...board.items.map((item) => item.x)),
+          y: Math.max(...board.items.map((item) => item.y + item.h)) + ROW_GAP,
+        };
+  }
+  const screen: DesignBoardScreen = {
+    type: 'screen',
+    id: designBoardScreenId(file),
+    x: overrides.x ?? spot.x,
+    y: overrides.y ?? spot.y,
+    w,
+    h,
+    file,
+    ...(overrides.title ? { title: overrides.title } : {}),
+    frame,
+  };
+  return normalizeDesignBoard({
+    ...board,
+    hiddenFiles: board.hiddenFiles.filter((hidden) => hidden !== file),
+    items: [...board.items, screen],
+  });
+}
+
+/**
+ * Bring pages that appeared in the project onto the board. Returns the same
+ * reference when there is nothing to add.
+ */
+export function addNewDesignBoardScreens(
+  board: DesignBoardDocument,
+  projectPages: readonly string[],
+): DesignBoardDocument {
+  if (!board.autoAdd) return board;
+  const known = new Set([
+    ...board.hiddenFiles,
+    ...board.items.flatMap((item) => (item.type === 'screen' ? [item.file] : [])),
+  ]);
+  return projectPages
+    .filter((file) => !known.has(file) && isSafeProjectPagePath(file))
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    .reduce((next, file) => addDesignBoardScreen(next, file), board);
+}
+
+/** Remove items. Removed screens are remembered so auto-add leaves them off. */
+export function removeDesignBoardItems(
+  board: DesignBoardDocument,
+  ids: ReadonlySet<string>,
+): DesignBoardDocument {
+  const removedFiles = board.items.flatMap((item) => (
+    item.type === 'screen' && ids.has(item.id) ? [item.file] : []
+  ));
+  return normalizeDesignBoard({
+    ...board,
+    hiddenFiles: [...board.hiddenFiles, ...removedFiles],
+    items: board.items.filter((item) => !ids.has(item.id)),
+    connectors: board.connectors.filter((connector) => !ids.has(connector.id)),
+  });
+}
+
+/** Follow a project file rename, so the screen keeps its place. */
+export function renameDesignBoardFile(
+  board: DesignBoardDocument,
+  from: string,
+  to: string,
+): DesignBoardDocument {
+  if (!board.items.some((item) => item.type === 'screen' && item.file === from)) return board;
+  if (!isSafeProjectPagePath(to)) return board;
+  return normalizeDesignBoard({
+    ...board,
+    items: board.items
+      .filter((item) => item.type !== 'screen' || item.file !== to)
+      .map((item) => (item.type === 'screen' && item.file === from ? { ...item, file: to } : item)),
+  });
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function mergeEntity<T extends { id: string }>(
+  base: T | undefined,
+  mine: T | undefined,
+  theirs: T | undefined,
+): T | undefined {
+  if (sameValue(mine, base)) return theirs;
+  if (sameValue(theirs, base)) return mine;
+  // One side deleted what the other changed: the change is the newer intent
+  // about something that still matters to someone, so it survives.
+  if (!mine) return theirs;
+  if (!theirs) return mine;
+  const merged: Record<string, unknown> = {};
+  const before = (base ?? {}) as Record<string, unknown>;
+  const left = mine as Record<string, unknown>;
+  const right = theirs as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(right), ...Object.keys(left)])) {
+    const value = sameValue(left[key], before[key]) ? right[key] : left[key];
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged as T;
+}
+
+function mergeEntities<T extends { id: string }>(
+  base: readonly T[],
+  mine: readonly T[],
+  theirs: readonly T[],
+): T[] {
+  const byId = (list: readonly T[]) => new Map(list.map((entry) => [entry.id, entry]));
+  const [b, m, t] = [byId(base), byId(mine), byId(theirs)];
+  // Keep whichever side actually reordered; the paint order is user intent too.
+  const reordered = !sameValue(
+    mine.filter((entry) => b.has(entry.id)).map((entry) => entry.id),
+    base.filter((entry) => m.has(entry.id)).map((entry) => entry.id),
+  );
+  const ids = new Set((reordered ? [mine, theirs] : [theirs, mine]).flat().map((entry) => entry.id));
+  return [...ids].flatMap((id) => mergeEntity(b.get(id), m.get(id), t.get(id)) ?? []);
+}
+
+/**
+ * Three-way merge of two edits that started from the same board. Edits to
+ * different items (or different fields of one item) both survive; for the same
+ * field `mine` wins. Undo uses it too: reverting `after` to `before` on top of
+ * the current board only takes back the undone change.
+ */
+export function mergeDesignBoards(
+  base: DesignBoardDocument,
+  mine: DesignBoardDocument,
+  theirs: DesignBoardDocument,
+): DesignBoardDocument {
+  const [b, m, t] = [base, mine, theirs].map(normalizeDesignBoard) as [
+    DesignBoardDocument, DesignBoardDocument, DesignBoardDocument,
+  ];
+  const hidden = new Set([...m.hiddenFiles, ...t.hiddenFiles].filter((file) => {
+    if (!b.hiddenFiles.includes(file)) return true;
+    return m.hiddenFiles.includes(file) && t.hiddenFiles.includes(file);
+  }));
+  return normalizeDesignBoard({
+    schema: DESIGN_BOARD_SCHEMA,
+    autoAdd: m.autoAdd === b.autoAdd ? t.autoAdd : m.autoAdd,
+    hiddenFiles: [...hidden],
+    items: mergeEntities(b.items, m.items, t.items),
+    groups: mergeEntities(b.groups, m.groups, t.groups),
+    connectors: mergeEntities(b.connectors, m.connectors, t.connectors),
+  });
+}

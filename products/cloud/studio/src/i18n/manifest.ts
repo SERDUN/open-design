@@ -97,6 +97,7 @@ export const I18N_EXTENSION_SOURCES: readonly I18nExtensionSource[] = [
   { kind: 'per-locale-dir', dir: 'studio/src/i18n/model-hub-ui', namespace: 'model-hub' },
   { kind: 'multi-locale-json', path: 'studio/src/i18n/design-ui.json', namespace: 'design' },
   { kind: 'multi-locale-json', path: 'studio/src/i18n/design-editor-ui.json', namespace: 'design' },
+  { kind: 'multi-locale-json', path: 'studio/src/i18n/design-board-ui.json', namespace: 'design' },
   { kind: 'multi-locale-json', path: 'studio/src/i18n/sound-studio-ui.json', namespace: 'assets' },
   { kind: 'multi-locale-json', path: 'studio/src/i18n/audio-nav-menu-ui.json', namespace: 'assets' },
   { kind: 'multi-locale-json', path: 'studio/src/i18n/game-studio-ui.json', namespace: 'game' },
