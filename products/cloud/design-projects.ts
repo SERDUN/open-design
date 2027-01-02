@@ -17,6 +17,7 @@ import { atomicJson, jsonFile } from './phase1-versions.ts';
 import { boardConnections, type BoardConnection } from './shared/design-boards/context.ts';
 import { importClaudeCanvas } from './shared/design-boards/claude-canvas.ts';
 import { designBoardRequest, type BoardProjects } from './shared/design-boards/http.ts';
+import { brokenPageLinks } from './shared/design-boards/page-links.ts';
 import { DesignBoardParseError, isDesignBoardFileName, parseDesignBoardText } from './shared/design-board.ts';
 import { boardPageHtml } from './shared/design-board-page.ts';
 import { withProcessLock } from './shared/process-lock.ts';
@@ -89,6 +90,7 @@ const READ_CONCURRENCY = 8;
 const MAX_WRITE_BYTES = 8 * 1024 * 1024;
 const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 const MAX_COMMENTS = 2000;
+const MAX_LISTED_LINKS = 12;
 const MAX_COMMENT_PREVIEW_CACHE = 48;
 const MAX_PENDING_COMMENT_PREVIEWS = 24;
 const MAX_COMMENT_PREVIEW_DIMENSION = 960;
@@ -3338,6 +3340,14 @@ export class DesignProjects {
     });
   }
 
+  /** Links between the project's own pages that lead nowhere. */
+  private async brokenLinkWarnings(paths: readonly string[], readText: (file: string) => Promise<string>): Promise<string[]> {
+    const broken = await brokenPageLinks(paths, readText);
+    const listed = broken.slice(0, MAX_LISTED_LINKS).map(({ file, href, problem }) =>
+      `${file} links to "${href}": ${problem === 'missing-page' ? 'no such page' : 'no such place on that page'}`);
+    return broken.length > listed.length ? [...listed, `${broken.length - listed.length} more broken link(s)`] : listed;
+  }
+
   async check(id: string, input: { entry?: string } = {}): Promise<DesignCheckResult> {
     const pid = validateId(id);
     const stored = await this.stored(pid);
@@ -3362,6 +3372,10 @@ export class DesignProjects {
     if (designSystemAudit.applicable && designSystemAudit.issues.length > 0) {
       errors.push(...designSystemAudit.issues);
     }
+    const warnings = [
+      ...(designSystemAudit.applicable ? designSystemAudit.warnings : []),
+      ...await this.brokenLinkWarnings(scanned.map(file => file.path), async file => (await this.files.read(stored, file))?.toString('utf8') ?? ''),
+    ];
     const ok = errors.length === 0;
     return {
       projectId: pid,
@@ -3371,7 +3385,7 @@ export class DesignProjects {
       fileCount: scanned.length,
       revision,
       ...(designSystemAudit.applicable ? { designSystemAudit } : {}),
-      ...(designSystemAudit.applicable && designSystemAudit.warnings.length > 0 ? { warnings: designSystemAudit.warnings } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
       ...(errors.length > 0 ? { errors, issues: errors } : {}),
     };
   }
@@ -4096,6 +4110,7 @@ export class DesignProjects {
         issues.push(`Broken image(s) at ${vp.label}: ${vp.brokenImages.slice(0, 3).map(img => img.src).join(', ')}`);
       }
     }
+    warnings.push(...await this.brokenLinkWarnings([...files.keys()], async file => files.get(file)!.toString('utf8')));
     for (const step of stepResults) {
       if (!step.passed) {
         issues.push(`Step #${step.index + 1} (${step.type}) failed: ${step.detail ?? 'assertion failed'}`);

@@ -7,8 +7,10 @@ import {
   parseDesignBoardText,
   serializeDesignBoard,
   type DesignBoardResponse,
+  type ProjectLinksResponse,
   type SaveDesignBoardResponse,
 } from '../design-board.ts';
+import { brokenPageLinks } from './page-links.ts';
 import { startDesignBoard } from './start.ts';
 
 /** The parts of the design service that boards need. */
@@ -121,6 +123,9 @@ export async function designBoardRequest(
       sourcePath: name, name: name.replace(/\.[^.]+$/, ''), bytes, source: 'manual',
     });
     return { path };
+  }
+  if (action === 'links' && req.method === 'GET') {
+    return { broken: await brokenPageLinks(await projects.filePaths(id), readText) } satisfies ProjectLinksResponse;
   }
   return null;
 }
