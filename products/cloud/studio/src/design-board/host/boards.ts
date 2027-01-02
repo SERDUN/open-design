@@ -1,6 +1,7 @@
 import type {
   DesignBoardDocument,
   DesignBoardResponse,
+  DesignBoardStartResponse,
   SaveDesignBoardRequest,
   SaveDesignBoardResponse,
 } from '../../../../shared/design-board';
@@ -27,6 +28,11 @@ async function boardRequest<T>(url: string, init: RequestInit = {}): Promise<T> 
 
 export function fetchDesignBoard(projectId: string, path: string): Promise<DesignBoardResponse> {
   return boardRequest(`${designRoutes.board(projectId)}?path=${encodeURIComponent(path)}`);
+}
+
+/** What a new board starts with, or how a Claude Design canvas lays the project out. */
+export function fetchDesignBoardStart(projectId: string, canvas: string | null): Promise<DesignBoardStartResponse> {
+  return boardRequest(`${designRoutes.boardStart(projectId)}${canvas ? `?canvas=${encodeURIComponent(canvas)}` : ''}`);
 }
 
 export function saveDesignBoard(

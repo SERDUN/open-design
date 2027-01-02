@@ -196,6 +196,7 @@ export const designRoutes = {
   importAsset: (id: string) => `${DESIGN_API}/projects/${id}/import-asset`, // POST {requestId, expectedRevision, assetId, versionId, path?}
   raw: (id: string, path = '') => `${DESIGN_API}/raw/${id}/${path}`, // GET static preview (sandboxed iframe src); ?version=<id> for history
   board: (id: string) => `${DESIGN_API}/projects/${encodeURIComponent(id)}/board`, // GET ?path= · PUT {path, board, expectedRevision}
+  boardStart: (id: string) => `${DESIGN_API}/projects/${encodeURIComponent(id)}/board/start`, // GET ?canvas= what a new board starts with
   boardImage: (id: string) => `${DESIGN_API}/projects/${encodeURIComponent(id)}/board/image`, // POST picture bytes ?name=&revision=&requestId=
   versions: (id: string) => `${DESIGN_API}/projects/${id}/versions`, // GET
   restore: (id: string, versionId: string) => `${DESIGN_API}/projects/${id}/versions/${versionId}/restore`, // POST {requestId, expectedRevision}

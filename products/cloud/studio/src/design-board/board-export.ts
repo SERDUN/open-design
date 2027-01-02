@@ -381,6 +381,18 @@ export async function exportBoardImage(
       context.restore();
       continue;
     }
+    if (item.type === 'link') {
+      const titleSize = Math.min(item.h * 0.18, item.w * 0.07);
+      roundedPath(context, item, 10);
+      context.fillStyle = '#ffffff';
+      context.fill();
+      context.strokeStyle = '#d9d9d9';
+      context.stroke();
+      context.fillStyle = '#202020';
+      context.font = font(titleSize, 600);
+      context.fillText(item.title || item.board || item.project || '', item.x + item.w * 0.07, item.y + item.h / 2 + titleSize / 3, item.w * 0.86);
+      continue;
+    }
     if (item.type === 'file') {
       const image = cards.get(item.id);
       context.save();

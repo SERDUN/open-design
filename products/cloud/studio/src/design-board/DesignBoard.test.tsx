@@ -75,6 +75,18 @@ describe('DesignBoard', () => {
     expect(onOpenFile).toHaveBeenCalledWith('docs/spec.md');
   });
 
+  it('links another board and opens it', async () => {
+    stubBoard(addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']));
+    const onOpenFile = vi.fn();
+    renderBoard({ files: [...pages, file('flows.board.json', 'json')], onOpenFile });
+    fireEvent.click(await screen.findByLabelText('Add to the board'));
+    fireEvent.click(screen.getByText('flows.board.json'));
+    // Added links are selected, so the panel offers to open them.
+    fireEvent.click(await screen.findByText('Open'));
+    expect(onOpenFile).toHaveBeenCalledWith('flows.board.json');
+    await waitFor(() => expect(vi.mocked(saveDesignBoard).mock.calls.at(-1)?.[2].items.at(-1)).toMatchObject({ type: 'link', title: 'flows' }));
+  });
+
   it('asks for a screen from a document and keeps its place on the board', async () => {
     stubBoard(addDesignBoardFileCard(addNewDesignBoardScreens(emptyDesignBoard(), ['a.html', 'b.html']), 'docs/spec.md'));
     const onSendTask = vi.fn().mockResolvedValue('sent');
