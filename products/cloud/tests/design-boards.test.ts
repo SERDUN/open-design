@@ -4,9 +4,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { designHttp, designProjectsFor } from '../design-projects.ts';
+import { designHttp, designProjectsFor, dispatchDesignTool } from '../design-projects.ts';
 import { designRoutes } from '../shared/design-project.ts';
-import { addNewDesignBoardScreens, emptyDesignBoard, type DesignBoardDocument } from '../shared/design-board.ts';
+import { addNewDesignBoardScreens, designBoardFileCardId, designBoardScreenId, emptyDesignBoard, type DesignBoardDocument } from '../shared/design-board.ts';
 
 async function studio() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'od-board-test-'));
@@ -110,6 +110,22 @@ test('a preview for the board can answer it, an ordinary one is left alone', asy
   } finally { await close(); }
 });
 
+test('an agent reads what arrows connect', async () => {
+  const { dir, service, project, start, save, close } = await studio();
+  try {
+    await service.write(project.id, {
+      requestId: 'req-agent-brief', expectedRevision: project.revision, files: [{ path: 'brief.md', content: '# Calm' }],
+    });
+    const board = await start();
+    await save({
+      ...board,
+      items: [...board.items, { id: designBoardFileCardId('brief.md'), type: 'file', file: 'brief.md', x: 0, y: 2000, w: 560, h: 720 }],
+      connectors: [{ id: 'a', from: designBoardFileCardId('brief.md'), to: designBoardScreenId('index.html') }],
+    }, null);
+    const got = await dispatchDesignTool('motion_design_project', { action: 'get', projectId: project.id }, dir, '') as any;
+    assert.deepEqual(got.boardConnections.find((entry: any) => entry.file === 'index.html').basedOn, ['brief.md']);
+  } finally { await close(); }
+});
 
 test('a Claude Design canvas is imported as a board', async () => {
   const { dir, service, close } = await studio();

@@ -64,3 +64,5 @@ and refuses them.
   Studio has no sketch editor, so a `.sketch.json` from an import shows only its name.
 - **A screen from a document.** The Agent gets the selected cards and the name of the
   new page. The board keeps a place for it until the file is written.
+- **What arrows mean to the Agent.** Reading the project (`action=get`) also returns
+  `boardConnections`: the documents and notes that arrows connect to each page.

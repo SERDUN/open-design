@@ -14,6 +14,7 @@ import { constants } from 'node:fs';
 import { promisify } from 'node:util';
 import type { Browser, Page } from 'puppeteer-core';
 import { atomicJson, jsonFile } from './phase1-versions.ts';
+import { boardConnections, type BoardConnection } from './shared/design-boards/context.ts';
 import { importClaudeCanvas } from './shared/design-boards/claude-canvas.ts';
 import { designBoardRequest, type BoardProjects } from './shared/design-boards/http.ts';
 import { DesignBoardParseError, isDesignBoardFileName, parseDesignBoardText } from './shared/design-board.ts';
@@ -2487,6 +2488,11 @@ export class DesignProjects {
     return (await this.files.snapshot(stored)).files.map(file => file.path);
   }
 
+  /** What people connected with arrows on the project's boards. */
+  async boardConnections(id: string, paths: readonly string[]): Promise<BoardConnection[]> {
+    return boardConnections(paths, async file => (await this.readRawFile(id, file)).body.toString('utf8'));
+  }
+
   /**
    * Writes one layout file, such as a board. It gets no version and leaves the project's revision alone. `next` sees
    * the stored bytes under the lock and may refuse by throwing.
@@ -4905,7 +4911,9 @@ export async function dispatchDesignTool(
       case 'list': return { projects: await service.list({ scenario: args.scenario, trashed: args.trashed }) };
       case 'get': {
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
-        return { project: await service.get(args.projectId, origin) };
+        const project = await service.get(args.projectId, origin);
+        const connections = await service.boardConnections(args.projectId, project.files.map(file => file.path));
+        return { project, ...(connections.length > 0 ? { boardConnections: connections } : {}) };
       }
       case 'apply_design_system': {
         if (!args.projectId || !args.designSystemId) {
