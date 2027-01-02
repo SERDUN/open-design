@@ -38,9 +38,10 @@ import { useDesignPreviewDocument } from './useDesignPreviewDocument';
 import { looksLikeDeck, parseDeckSlides, parseSpeakerNotes, type PickedElement } from './previewBridge';
 import { ScaledPreviewThumb } from './ScaledPreviewThumb';
 import { useDesignProject } from './useDesignProject';
+import { DesignBoardPanel } from '../design-board/DesignBoardPanel';
 import { publicUrl } from '../utils/publicBase';
 import './design.css';
-import { RiAddLine, RiArrowDownSLine, RiArrowLeftLine, RiArrowLeftSLine, RiArrowRightSLine, RiChat1Line, RiClockwiseLine, RiCloseLine, RiCodeSSlashLine, RiDeleteBinLine, RiDownload2Line, RiEditLine, RiExternalLinkLine, RiEyeLine, RiFileCopyLine, RiFolderOpenLine, RiFullscreenLine, RiHistoryLine, RiPenNibLine, RiPlugLine, RiRefreshLine, RiSaveLine, RiShape2Line, RiSideBarLine, RiSlideshowLine, RiSparklingLine, RiTimeLine } from 'open-design-ui/icons';
+import { RiAddLine, RiArrowDownSLine, RiArrowLeftLine, RiArrowLeftSLine, RiArrowRightSLine, RiChat1Line, RiClockwiseLine, RiCloseLine, RiCodeSSlashLine, RiDeleteBinLine, RiDownload2Line, RiEditLine, RiArtboard2Line, RiExternalLinkLine, RiEyeLine, RiFileCopyLine, RiFolderOpenLine, RiFullscreenLine, RiHistoryLine, RiPenNibLine, RiPlugLine, RiRefreshLine, RiSaveLine, RiShape2Line, RiSideBarLine, RiSlideshowLine, RiSparklingLine, RiTimeLine } from 'open-design-ui/icons';
 
 type AnnotationTool = 'none' | 'comment' | 'region' | 'pen';
 type SidebarTab = 'files' | 'comments' | 'versions';
@@ -353,6 +354,7 @@ export function DesignProjectEditor({
   const [titleDraft, setTitleDraft] = useState('');
   const [visibilityBusy, setVisibilityBusy] = useState(false);
   const [activeFile, setActiveFile] = useState<string>('');
+  const [boardChoice, setBoardChoice] = useState(false);
   const [viewMode, setViewMode] = useState<'preview' | 'code'>(controlledViewMode ?? 'preview');
   const [viewportId, setViewportId] = useState<DesignViewportId>(controlledViewport ?? 'desktop');
   const [rotated, setRotated] = useState(false);
@@ -1483,6 +1485,28 @@ export function DesignProjectEditor({
     </>
   );
 
+  // Boards are files of a project on this computer; the cloud keeps projects elsewhere.
+  const boardAvailable = Boolean(project.path);
+  const boardOpen = boardAvailable && boardChoice;
+  const openFile = (path: string) => {
+    setBoardChoice(false);
+    setActiveFile(path);
+  };
+  const boardButton = boardAvailable && (
+    <Button
+      type="button"
+      size="xs"
+      variant={boardOpen ? 'secondary' : 'ghost'}
+      aria-pressed={boardOpen}
+      icon={<RiArtboard2Line size={14} />}
+      onClick={() => {
+        setBoardChoice(!boardOpen);
+      }}
+    >
+      {t('Board')}
+    </Button>
+  );
+
   const commentsButton = (
     <Button
       type="button"
@@ -1527,6 +1551,7 @@ export function DesignProjectEditor({
       {toolbar.panel && createPortal(panelToggle, toolbar.panel)}
       {toolbar.actions && createPortal(
         <>
+          {boardButton}
           <ToolPopover
             open={annotationMenuOpen}
             onOpenChange={setAnnotationMenuOpen}
@@ -1579,8 +1604,9 @@ export function DesignProjectEditor({
       <div className="om-design-header-group">
         {panelToggle}
         {embeddedTitle}
-        {htmlFiles.length > 1 && htmlFiles.slice(0, 3).map(file => (
-          <Button key={file.path} type="button" size="xs" variant={activeFile === file.path ? 'secondary' : 'ghost'} onClick={() => setActiveFile(file.path)}>
+        {boardButton}
+        {(boardAvailable || htmlFiles.length > 1) && htmlFiles.slice(0, 3).map(file => (
+          <Button key={file.path} type="button" size="xs" variant={!boardOpen && activeFile === file.path ? 'secondary' : 'ghost'} onClick={() => openFile(file.path)}>
             {file.path}
           </Button>
         ))}
@@ -1664,8 +1690,9 @@ export function DesignProjectEditor({
                 {t(findDesignScenario(project.scenario)!.label)}
               </span>
             )}
-            {htmlFiles.length > 1 && htmlFiles.slice(0, 4).map(file => (
-              <Button key={file.path} type="button" size="xs" variant={activeFile === file.path ? 'secondary' : 'ghost'} onClick={() => setActiveFile(file.path)}>
+            {boardButton}
+            {(boardAvailable || htmlFiles.length > 1) && htmlFiles.slice(0, 4).map(file => (
+              <Button key={file.path} type="button" size="xs" variant={!boardOpen && activeFile === file.path ? 'secondary' : 'ghost'} onClick={() => openFile(file.path)}>
                 {file.path}
               </Button>
             ))}
@@ -1817,6 +1844,19 @@ export function DesignProjectEditor({
         <FirstExportUpsellBar studioId="design" pageName="creative_studio" />
       )}
 
+      {boardOpen ? (
+        <>
+          {embeddedToolbar}
+          <DesignBoardPanel
+            project={project}
+            onRefresh={refresh}
+            onOpenFile={openFile}
+            promptOptions={promptOptions}
+            artifactId={artifactId}
+            onAttachToChat={onAttachToChat}
+          />
+        </>
+      ) : (<>
       {embedded ? embeddedToolbar : (
         <div className="om-design-toolbar">
           <div className="om-design-header-group">
@@ -2577,6 +2617,7 @@ export function DesignProjectEditor({
           )}
         </section>
       </div>
+      </>)}
       {(!embedded || !onNotify) && <StudioToastViewport {...toast} />}
     </div>
   );

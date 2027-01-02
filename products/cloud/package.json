@@ -159,6 +159,8 @@
     "@sentry/react": "11.16.0",
     "@tailwindcss/vite": "4.3.3",
     "@tanstack/react-virtual": "3.14.25",
+    "@testing-library/dom": "10.4.0",
+    "@testing-library/react": "16.3.0",
     "@types/node": "22.19.1",
     "@types/pg": "8.23.1",
     "@types/react": "19.2.7",

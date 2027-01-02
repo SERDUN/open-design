@@ -1,0 +1,30 @@
+# Design boards
+
+A design board is a `*.board.json` file of a Design Studio project. It shows the
+project's pages on one canvas and stores layout only: positions, sizes, device
+frames, notes, arrows and groups. Pages stay ordinary project files, so editing a
+page never changes the board.
+
+- Format and rules, shared by server and Studio: `shared/design-board.ts`
+- HTTP routes: `shared/design-boards/http.ts`
+- What a page gets so that the board can talk to it: `shared/design-board-page.ts`
+- Canvas: `studio/src/design-board/`; where it meets Studio: `studio/src/design-board/host/`
+
+Boards work for projects kept on this computer. The cloud keeps projects elsewhere
+and refuses them.
+
+## Behaviour worth knowing
+
+- **Layout is not content.** Saving a board adds no version and leaves the
+  project's revision alone, so an Agent that edits a page meanwhile gets no
+  conflict. Going back to an earlier version leaves the board as it is. The file is
+  part of ZIP exports and copies.
+- **Saving is compare-and-write.** `PUT projects/:id/board` takes the revision the
+  edit was based on and answers `409` when the file has moved on. The canvas then
+  merges and retries, so parallel edits both survive. Undo takes back one change on
+  top of the current board.
+- **New pages join by themselves** unless that is turned off in the plus menu. A page
+  removed from the board stays off until it is added by hand.
+- **At most 12 pages run at once.** On a larger board the rest are shown as pictures.
+- **Tasks for the Agent** go to the chat when the editor is open in one, otherwise
+  they are copied as a brief to paste.

@@ -14,6 +14,9 @@ import { constants } from 'node:fs';
 import { promisify } from 'node:util';
 import type { Browser, Page } from 'puppeteer-core';
 import { atomicJson, jsonFile } from './phase1-versions.ts';
+import { designBoardRequest, type BoardProjects } from './shared/design-boards/http.ts';
+import { DesignBoardParseError, isDesignBoardFileName, parseDesignBoardText } from './shared/design-board.ts';
+import { boardPageHtml } from './shared/design-board-page.ts';
 import { withProcessLock } from './shared/process-lock.ts';
 import type { DesignExportRecord, DesignExportStore, DesignFileStore, DesignReceipt, DesignRecordStore, DesignSnapshot, StoredDesignProject } from './src/contracts/design-store.ts';
 import { BINARY_IMPORT_EXTS, IGNORED_DIRS, MAX_IMPORT_FILE_BYTES, slugifyAssetName } from './shared/design-asset-import.ts';
@@ -895,8 +898,20 @@ export function buildBlockedResourceWarning(blocked: string[], total = blocked.l
 }
 
 function computeRevision(files: { path: string; size: number; sha256: string }[]) {
-  const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path)).map(f => ({ path: f.path, size: f.size, sha256: f.sha256 }));
+  // Where things stand on a board is not content: moving them must not conflict with an edit or look like one.
+  const sorted = files.filter(f => !isDesignBoardFileName(f.path)).sort((a, b) => a.path.localeCompare(b.path)).map(f => ({ path: f.path, size: f.size, sha256: f.sha256 }));
   return sha256(JSON.stringify(sorted));
+}
+
+/** A board that an Agent wrote must open, and must not lose entries when it does. */
+function assertReadableBoard(filePath: string, content: string) {
+  try {
+    const { skipped } = parseDesignBoardText(content);
+    if (skipped > 0) throw new DesignBoardParseError(`${skipped} malformed or duplicate entries`);
+  } catch (error) {
+    if (error instanceof DesignBoardParseError) throw new DesignError('INVALID_ARGUMENT', `${filePath}: ${error.message}`);
+    throw error;
+  }
 }
 
 /** The revision a version's files had: recorded by revision-based storage, computed from the file list otherwise. */
@@ -2210,6 +2225,7 @@ export class DesignProjects {
         const safe = cleanDesignPath(item.path);
         if (!isTextFile(safe)) throw new DesignError('INVALID_ARGUMENT', `Only text files can be written via edit: ${safe}`);
         if (typeof item.content !== 'string') throw new DesignError('INVALID_ARGUMENT', `File content must be a string: ${safe}`);
+        if (isDesignBoardFileName(safe)) assertReadableBoard(safe, item.content);
         const bytes = Buffer.from(item.content, 'utf8');
         totalBytes += bytes.length;
         if (totalBytes > MAX_WRITE_BYTES) throw new DesignError('INVALID_ARGUMENT', 'Write batch exceeds 8 MB limit');
@@ -2465,6 +2481,29 @@ export class DesignProjects {
     ));
   }
 
+  async filePaths(id: string): Promise<string[]> {
+    const stored = await this.stored(id, { trashed: false });
+    return (await this.files.snapshot(stored)).files.map(file => file.path);
+  }
+
+  /**
+   * Writes one layout file, such as a board. It gets no version and leaves the project's revision alone. `next` sees
+   * the stored bytes under the lock and may refuse by throwing.
+   */
+  async saveLayout(id: string, relPath: string, next: (stored: Buffer | null) => Buffer): Promise<void> {
+    this.requireLocal('A design board');
+    await this.lock(async () => {
+      const stored = await this.stored(id, { trashed: false });
+      const safe = cleanDesignPath(relPath);
+      if (!isDesignBoardFileName(safe)) throw new DesignError('INVALID_ARGUMENT', `${safe} is not a layout file`);
+      const { revision, files } = await this.files.snapshot(stored);
+      const known = files.some(file => file.path === safe);
+      if (!known && files.length >= MAX_FILES) throw new DesignError('INVALID_ARGUMENT', 'Project exceeds file count limit');
+      const bytes = next(known ? await this.files.read(stored, safe) : null);
+      await this.files.commit(stored, { basis: revision, puts: new Map([[safe, bytes]]), deletes: [], requestKey: `layout:${stored.id}:${randomUUID()}` });
+    });
+  }
+
   async listVersions(id: string, opts: { cursor?: string; limit?: number } = {}): Promise<{ versions: DesignVersion[]; currentVersionId: string | null; nextCursor: string | null }> {
     const stored = await this.stored(id);
     const log = await this.records.versions(stored.id);
@@ -2496,10 +2535,12 @@ export class DesignProjects {
       if (filesChanged) {
         // Read every historical file that differs before replacing the current ones.
         const currentSha = new Map(current.files.map(f => [f.path, f.sha256]));
-        const differing = target.files.filter(f => currentSha.get(f.path) !== f.sha256);
+        // Going back to an earlier design leaves the board as people arranged it.
+        const keptLayout = (rel: string) => currentSha.has(rel) && isDesignBoardFileName(rel);
+        const differing = target.files.filter(f => currentSha.get(f.path) !== f.sha256 && !keptLayout(f.path));
         const puts = await this.readAll(stored, differing.map(f => designFile(f.path, f.size, f.sha256)), target);
         const kept = new Set(target.files.map(f => f.path));
-        const deletes = current.files.map(f => f.path).filter(rel => !kept.has(rel));
+        const deletes = current.files.map(f => f.path).filter(rel => !kept.has(rel) && !keptLayout(rel));
         restored = await this.files.commit(stored, { basis: current.revision, puts, deletes, requestKey: `restore-ver:${pid}:${versionId}:${input.requestId}` });
       }
       stored.entry = restoredEntry;
@@ -4439,6 +4480,7 @@ async function resolveLocalAsset(resolveAsset: DesignAssetResolver | undefined, 
  */
 export function designPreviewBody(body: Buffer, mime: string, params: URLSearchParams): Buffer {
   if (!mime.startsWith('text/html')) return body;
+  if (params.get('board') === '1') return Buffer.from(boardPageHtml(body.toString('utf8')), 'utf8');
   if (params.get('thumb') === '1') return injectThumbPerfGuard(body, false, thumbScrollY(params));
   const bridgeToken = params.get('omBridge');
   return isValidPreviewBridgeToken(bridgeToken) ? injectPreviewBridgeHtml(body, bridgeToken, true) : body;
@@ -4552,6 +4594,9 @@ export async function designHttp(
         return sendJson(200, await service.remove(id, requestId));
       }
     }
+
+    const boardResult = await designBoardRequest(service satisfies BoardProjects, req, sub, url.searchParams, input);
+    if (boardResult) return sendJson(200, boardResult);
 
     const projState = /^projects\/([^/]+)\/state$/.exec(sub);
     if (projState && req.method === 'GET') return sendJson(200, await service.state(projState[1]));
